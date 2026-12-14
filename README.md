@@ -34,7 +34,12 @@ Check the repository configuration and selected car:
 
 ```powershell
 python run.py validate
+python run.py vehicle-audit
 ```
+
+## Vehicle asset audit
+
+Run `python run.py vehicle-audit` to inspect every unique model file in `cars/` using the installed Blender importer. The report is written to `output/vehicle_asset_audit.json` and includes mesh names, dimensions, material names, possible wheel meshes, duplicate file hashes, and import errors. This audit is read-only: it does not edit source models or existing `.blend` scenes. Road vehicles and rail vehicles are classified separately; support assets such as footballs and railway tracks are not treated as vehicle candidates.
 
 ## Crash pipeline
 

@@ -131,3 +131,20 @@ output/                       # generated previews and renders
 ```
 
 Generated `.blend`, previews and videos are local build outputs; do not commit large generated renders unless intentionally versioning them.
+
+
+## Vehicle survival challenge (separate scene)
+
+The survival prototype is built independently and does not overwrite `scene/crash.blend` or `scene/color_pool.blend`.
+
+```powershell
+python run.py vehicle-audit
+python run.py survival-build
+python run.py survival-preview
+python run.py survival-open
+python run.py survival-render
+```
+
+The builder imports the six road-vehicle GLBs, creates a petrol-station forecourt and a continuous obstacle route, and places the steam locomotive as a railway-crossing hazard. It writes `scene/vehicle_survival.blend` and preview/render outputs under `output/`.
+
+This first stage is a cinematic prototype: vehicle travel is keyframed and course obstacles use rigid-body collision. It is **not** a full vehicle dynamics, suspension, FEM or soft-body crash solver. Inspect the preview before attempting a full animation render.

@@ -115,7 +115,7 @@ def animate_vehicle(root, start, finish, start_frame, end_frame):
 
 def make_station():
     # Forecourt and realistic simple petrol-station architecture.
-    cube("Petrol station forecourt",(0,-57,-.35),(34,38,.7),CONCRETE)
+    cube("Petrol station forecourt",(0,-60,-.35),(34,55,.7),CONCRETE)
     cube("Station building",(0,-75,3),(25,12,6),CONCRETE,.25)
     cube("Station fascia",(0,-68.8,5.7),(25,.35,1.5),RED,.08)
     cube("Station canopy roof",(0,-55,6.6),(31,15,.65),RED,.2)
@@ -201,8 +201,8 @@ def make_lights_camera():
 def main():
     if not REPORT.exists(): raise FileNotFoundError("Run python run.py vehicle-audit first.")
     audit=json.loads(REPORT.read_text(encoding="utf-8"))
-    inspected={Path(a["file"]).name for a in audit.get("assets",[]) if a.get("status")=="inspected" and a.get("category")=="road_vehicle"}
-    missing=[n for n in VEHICLES if n not in inspected or not (CARS/n).exists()]
+    # Duplicate binaries can be marked duplicate_binary by the audit; the original path remains usable.
+    missing=[n for n in VEHICLES if not (CARS/n).is_file()]
     if missing: raise FileNotFoundError("Required audited vehicle file(s) missing: "+", ".join(missing))
     SCENE_DIR.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)

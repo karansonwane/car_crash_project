@@ -15,7 +15,7 @@
   python run.py survival-open         open survival scene in Blender
   python run.py survival-render       render survival animation
 """
-import glob, json, os, shutil, subprocess, sys
+import glob, json, os, shutil, subprocess, sys, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -49,6 +49,30 @@ def build_crash(blender):
     run([blender, "-b", "--python", "scripts/02_build_scene.py"])
     scene = ROOT / "scene" / "crash.blend"
     run([blender, "-b", str(scene), "--python", "scripts/06_quality_pipeline.py", "scripts/07_vehicle_asset_audit.py"])
+
+
+
+def download_survival_station():
+    """Download the CC0 petrol station starter GLB if it is not already present."""
+    target = ROOT / "assets" / "models" / "petrol_station_cc0.glb"
+    if target.is_file() and target.stat().st_size > 500_000:
+        print("Petrol station asset already downloaded:", target, flush=True)
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    url = "https://cdn.3dassets.dev/assets/33992/v1/model.glb"
+    print("Downloading CC0 petrol station pack (3DAssets.dev)...", flush=True)
+    request = urllib.request.Request(url, headers={"User-Agent": "CarCrashProject/1.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=90) as response, target.open("wb") as output:
+            shutil.copyfileobj(response, output)
+    except Exception:
+        if target.exists():
+            target.unlink()
+        raise
+    if target.stat().st_size < 500_000:
+        target.unlink(missing_ok=True)
+        sys.exit("Petrol station download looks incomplete; please retry.")
+    print("Downloaded petrol station:", target.stat().st_size, "bytes", flush=True)
 
 
 def validate():
@@ -104,6 +128,7 @@ def main():
     elif cmd == "vehicle-audit":
         run([find_blender(), "-b", "--python", "scripts/07_vehicle_asset_audit.py"])
     elif cmd == "survival-build":
+        download_survival_station()
         run([find_blender(), "-b", "--python", "scripts/08_vehicle_survival.py"])
     elif cmd == "survival-preview":
         if not survival_scene.exists():

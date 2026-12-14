@@ -360,6 +360,31 @@ def make_station():
     for x in (-18,15):
         cube("Forecourt light pole",(x,-45,5),(.18,.18,10),METAL)
         cylinder("Forecourt lamp",(x,-45,9.8),.42,.2,WHITE)
+    # Shop facade depth, framed glazing, door hardware and architectural trim.
+    for x in (-27.8,-24.0,-20.2):
+        cube("Shop front window glass",(x,-54.92,3.15),(3.1,.08,2.8),GLASS,.035)
+        for dx in (-1.62,1.62):
+            cube("Shop window mullion",(x+dx,-54.82,3.15),(.09,.12,3.0),METAL,.025)
+        cube("Shop window sill",(x,-54.78,1.68),(3.35,.22,.14),WHITE,.025)
+        cube("Shop window lintel",(x,-54.78,4.65),(3.35,.22,.14),WHITE,.025)
+    cube("Shop door frame",(-17.0,-54.86,2.0),(1.65,.18,4.1),METAL,.04)
+    cube("Shop door glass",(-17.0,-54.74,2.0),(1.35,.06,3.75),GLASS,.025)
+    cylinder("Shop door handle",(-16.25,-54.61,2.0),.045,.32,METAL,(math.pi/2,0,0))
+    cube("Shop roof parapet",(-24,-64,6.15),(14.4,18.4,.35),WHITE,.08)
+    cube("Canopy front fascia",(0,-48.35,6.25),(27,.28,.5),RED,.05)
+    cube("Canopy side fascia",(13.35,-57,6.25),(.28,17,.5),RED,.05)
+    # Fuel station sign lettering (environment signage, not story subtitles).
+    bpy.ops.object.text_add(location=(-20.8,-72.28,10.35),rotation=(math.pi/2,0,0))
+    sign_text=bpy.context.object; sign_text.name="Station sign | FUEL"
+    sign_text.data.body="FUEL"
+    sign_text.data.align_x="CENTER"; sign_text.data.align_y="CENTER"
+    sign_text.data.size=1.05; sign_text.data.extrude=.012
+    sign_text.data.materials.append(RED)
+    # Pump safety bollards and lane guidance.
+    for x in (-16,-12,-6,-2,2,6,10,14):
+        cylinder("Fuel forecourt safety bollard",(x,-62,.62),.12,1.2,YELLOW)
+    for y in (-83,-77,-71):
+        cube("Forecourt lane divider",(10,y,.025),(.12,4,.035),YELLOW)
 
 def make_road():
     cube("Continuous asphalt survival route",(0,24,-.55),(18,190,1.1),ASPHALT)
@@ -419,12 +444,18 @@ def make_lights_camera():
     bpy.context.scene.world=world; world.use_nodes=True
     world.node_tree.nodes["Background"].inputs[0].default_value=(.22,.28,.38,1)
     world.node_tree.nodes["Background"].inputs[1].default_value=.45
-    bpy.ops.object.light_add(type="SUN", location=(0,-20,35))
-    sun=bpy.context.object; sun.name="Late afternoon sun"; sun.data.energy=2.0
-    sun.rotation_euler=(math.radians(25),math.radians(-20),math.radians(-25))
-    bpy.ops.object.light_add(type="AREA", location=(0,-50,22))
-    area=bpy.context.object; area.name="Station softbox"; area.data.energy=4500; area.data.shape="DISK"; area.data.size=18
+    bpy.ops.object.light_add(type="SUN", location=(-35,-25,48))
+    sun=bpy.context.object; sun.name="Natural late-afternoon sun"; sun.data.energy=2.2
+    sun.data.angle=math.radians(8)
+    sun.rotation_euler=(math.radians(28),math.radians(-24),math.radians(-32))
+    bpy.ops.object.light_add(type="AREA", location=(-8,-54,18))
+    area=bpy.context.object; area.name="Petrol canopy fill"; area.data.energy=2600
+    area.data.shape="DISK"; area.data.size=16
     area.rotation_euler=(0,0,0)
+    bpy.ops.object.light_add(type="AREA", location=(12,-20,25))
+    rim=bpy.context.object; rim.name="Roadside cinematic fill"; rim.data.energy=1800
+    rim.data.shape="DISK"; rim.data.size=22
+    rim.rotation_euler=(math.radians(12),0,math.radians(155))
     # Opening composition: show the petrol station exit and the six-vehicle queue.
     # Keep the camera low enough for the vehicles to read clearly, rather than
     # looking down the entire empty road from a distant aerial position.
@@ -458,6 +489,8 @@ def main():
     scene.render.image_settings.file_format="PNG"; scene.render.filepath=str(OUTPUT/"survival_")
     scene.render.film_transparent=False
     scene.view_settings.view_transform="AgX"
+    scene.view_settings.look="AgX - Medium High Contrast"
+    scene.view_settings.exposure=0.25
     scene.render.use_motion_blur=True
     scene.render.image_settings.color_mode="RGBA"
     scene.render.resolution_percentage=100

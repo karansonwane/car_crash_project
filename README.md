@@ -1,95 +1,128 @@
-# 🚗 3D Car Crash – Blender + VS Code project (v2)
+# 3D Car Crash Simulation — Blender / Python
 
-Photoreal (Cycles) car-crash video: road, trees, grass, HDRI sky (Polyhaven), rigid-body physics,
-**crumple deformation**, toot-ne wale car parts, 3 cinematic cameras, ready-to-render MP4.
+A reproducible Blender scene-generation and rendering project. It uses imported GLB vehicles, Blender rigid-body simulation, breakable rigid-body constraints, cinematic mesh deformation, HDRI/PBR environment assets, and Cycles rendering.
 
-> **Honest note:** BeamNG ka soft-body engine Blender mein nahi hai. Yahan crash =
-> rigid-body physics + breakable parts + impact-synced crumple (shape keys). Cinematic video ke liye
-> bahut accha, lekin BeamNG ka node-by-node bending nahi. Wo chahiye to BeamNG.drive (paid, ~$25) mein
-> replay record karo.
+> **Physics honesty:** this is not BeamNG.drive. Blender's built-in rigid-body system does not provide BeamNG's node-based soft-body vehicle solver. The current deformation is a scripted, impact-timed mesh/shape-key effect; it is not FEM and does not calculate structural stress, plastic strain, or panel tearing. Detached parts are rigid bodies connected with breakable constraints. Results are cinematic approximations, not engineering crash simulation.
 
-Is project ko mene Blender 5.0 (Python API) mein sach mein run karke test kiya hai: scene build, physics,
-impact detection, crumple, preview renders, imported car (.glb) path. Blender **4.2+ / 5.x** pe chalna chahiye.
-Polyhaven download aur final MP4 (FFMPEG) mere sandbox mein test nahi ho sake (internet/ffmpeg nahi tha).
+## Requirements
 
----
-## 1) Ek baar ka setup
-1. **Blender 4.2+** (blender.org) aur **Python 3.9+**, **VS Code** install karo.
-2. VS Code mein folder kholo → recommended extensions install karo (*Blender Development*, *Python*).
-3. Blender path:
-   - Windows: `set BLENDER=C:\Program Files\Blender Foundation\Blender 4.x\blender.exe`
-   - Mac/Linux: `export BLENDER=/path/to/blender`
-   (Agar Blender PATH mein hai ya default jagah par hai to ye zaroori nahi; `run.py` khud dhoondhta hai.)
+- Blender 4.2+ (Blender 5.x recommended; Blender Python API is used by the scene scripts).
+- Python 3.9+ for the command-line runner and asset downloader.
+- Windows / macOS / Linux.
+- NVIDIA RTX GPU is optional. The render pipeline attempts OptiX, then CUDA, then other supported backends, and falls back to CPU.
+- Internet is needed only for downloading optional Poly Haven assets.
 
-## 2) Pipeline (Ctrl+Shift+P → *Tasks: Run Task*  ya terminal)
-| Step | Command | Kya hota hai |
-|---|---|---|
-| 1 | `python run.py download` | Polyhaven: HDRI sky, road/grass/gravel textures, trees, grass, rocks → `assets/` |
-| 2 | `python run.py build` | `scene/crash.blend` banta hai (physics simulate + impact detect + crumple + cameras) |
-| 3 | `python run.py preview 60 72 85 140` | Chhote still frames → `output/preview/` (sab check karo) |
-| 4 | `python run.py render` | Poori video → `output/crash_*.mp4` |
-| – | `python run.py all` | download → build → render |
-| – | `python run.py open` | crash.blend Blender mein kholo (Space dabake animation dekho) |
+The repository already includes a GLB vehicle, an HDRI, and several environment assets. The crash configuration now selects the included `cars/soft-top-4x4.glb` model rather than silently falling back to the procedural test car.
 
-**Bina assets ke bhi chalta hai:** agar download nahi kiya to procedural sky/road/grass/trees use hote hain
-(test ke liye), baad mein download karke dobara `build` karo.
+## Setup (Windows PowerShell)
 
-## 3) Settings – sab `config.json` mein (code edit nahi karna)
-| Key | Matlab |
+```powershell
+git clone https://github.com/karansonwane/car_crash_project.git
+cd car_crash_project
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+```
+
+Blender is a separate application; install Blender 4.2+ from blender.org. If Blender is not on PATH, set its executable path:
+
+```powershell
+$env:BLENDER = "C:\Program Files\Blender Foundation\Blender 4.5\blender.exe"
+```
+
+Check the repository configuration and selected car:
+
+```powershell
+python run.py validate
+```
+
+## Crash pipeline
+
+```powershell
+python run.py build
+python run.py preview 50 60 70 85 110 140
+python run.py render
+```
+
+- `build`: constructs `scene/crash.blend`, runs the existing rigid-body simulation / impact detection / part constraints / cinematic deformation, then applies the configured Cycles quality profile.
+- `preview`: renders selected frames at preview resolution (not the final 4K settings).
+- `render`: renders the saved animation to `output/crash_*.mp4`.
+- `all`: downloads optional assets, builds the scene and renders.
+
+Other commands:
+
+```powershell
+python run.py download
+python run.py open
+python run.py pool-build
+python run.py pool-open
+python run.py pool-render
+```
+
+## Quality configuration
+
+Edit `config.json`; no source edits are required for the exposed settings.
+
+| Setting | Purpose |
 |---|---|
-| `speed_kmh` | crash speed (80 default) |
-| `slowmo` | 1.0 = real, 0.5 = half-speed slow motion |
-| `obstacle` | `"WALL"` ya `"TREE"` |
-| `impact_offset_x` | 0 = seedha takkar, 0.35 = thoda offset (zyada dramatic) |
-| `break_strength` | **kam = parts jaldi tootenge** (0.5 = nazuk, 2 = mazboot) |
-| `crush_amount` | crumple depth multiplier |
-| `car_file` | apni car ka path, e.g. `"cars/mycar.glb"` (khali = test car) |
-| `car_rotation_z`, `car_scale` | imported car ko ghumao/scale karo |
-| `car_color` | test car ka rang [r,g,b] |
-| `trees`, `grass`, `rocks` | kitne scatter hone hain |
-| `render.width/height/samples` | quality (4K = 3840×2160, samples 256+) |
+| `car_file` | Vehicle model path relative to the repository root |
+| `car_rotation_z`, `car_scale` | Imported vehicle orientation and scale |
+| `speed_kmh`, `slowmo` | Approach speed and simulation time scale |
+| `break_strength` | Breakable-constraint threshold multiplier |
+| `crush_amount` | Strength of the existing cinematic deformation effect |
+| `seed` | Reproducible procedural environment seed |
+| `fps`, `release_frame`, `end_frame` | Timeline configuration |
+| `render.width/height` | Output dimensions (default profile: 3840 × 2160) |
+| `render.samples` | Cycles sample count |
+| `render.denoising` | Cycles denoising |
+| `render.motion_blur` | Motion blur |
+| `render.glare` | Subtle compositor highlight glow |
 
-Frames: `fps` 60, `release_frame` (car free hoti hai), `end_frame`.
+### Hardware guidance
 
-## 4) Apni car lagana (best quality ka main raaz)
-Polyhaven mein cars nahi hain. Free sources: **Sketchfab** (Downloadable + CC0/CC-BY), **BlenderKit**, Free3D, CGTrader free.
-Format: `.glb` / `.fbx` / `.blend` / `.obj`.
+The committed default is 4K / 60 FPS / 64 Cycles samples with denoising. This is a quality target, not a real-time playback promise. 4K rendering can exceed 6 GB of VRAM depending on the imported model, textures, scene complexity and Blender version. If GPU memory is exhausted, try 1920 × 1080 or 2560 × 1440, 32 samples, and disable glare. The pipeline will attempt GPU rendering and otherwise use CPU.
 
-Realistic crash ke liye car **alag-alag parts** mein honi chahiye. Blender mein objects ko ye naam do:
+## Vehicle model requirements
 
-`Body` (main chassis – zaroori), `Cabin`, `Hood`, `Trunk`, `Door_L`, `Door_R`, `Bumper_F`, `Bumper_R`,
-`Wheel_FL`, `Wheel_FR`, `Wheel_RL`, `Wheel_RR` (naam mein "wheel/tire/tyre/rim" ho to wheel maana jaata hai).
-- Car ka **front +Y** ki taraf ho (nahi to `car_rotation_z` se ghumao: 90, -90, 180).
-- Single-mesh car bhi chalti hai (poori ek body ki tarah crumple hogi), par part-separation nahi dikhega.
-- Crumple ke liye mesh mein enough vertices chahiye (high-poly / subdivided panels best). Low-poly car ho to
-  Blender mein Subdivide/Remesh karke panels ko dense kar lo.
+For meaningful independent damage, use a licensed, detailed vehicle asset with separately modeled parts (chassis/body, hood, doors, bumpers, glass, wheels, mirrors, interior). Mesh names should include recognizable terms such as `Body`, `Hood`, `Door_L`, `Bumper_F`, and `Wheel_FL` where possible. The current importer can load GLB/GLTF, FBX, OBJ and Blender files, but a single combined mesh cannot detach panels independently.
 
-Phir `config.json`: `"car_file": "cars/mycar.glb"` → `python run.py build`.
+The included model is a visual starting point; its exact mesh separation and topology determine which components can be independently constrained or deformed. Do not assume every imported GLB contains physically separable panels.
 
-## 5) Quality tips
-- Samples 256–512, 4K, denoise ON (already), GPU (RTX/OptiX) ho to bahut fast.
-- Car paint shader: Clearcoat 1.0, Roughness 0.15–0.3, Metallic 0.4+.
-- Crash ke baad dhool/smoke: Object → Quick Effects → Quick Smoke impact point pe.
-- Glass shatter: *Cell Fracture* addon se windshield todo.
-- Color grading/sound: DaVinci Resolve (free) + crash SFX (freesound.org).
-- Slow-motion ke liye `slowmo` 0.25; fast ke liye 1.0.
+## What is and is not implemented
 
-## 6) Problems?
-- **Parts bahut ud rahe / bilkul nahi toot rahe** → `break_strength` badlo (0.5 / 2.0).
-- **Car ghalat direction** → `car_rotation_z`.
-- **Impact frame mismatch** → physics badalne ke baad dobara `python run.py build`.
-- **Render slow** → samples 64, 1080p, ya pehle `preview` se check karo.
-- **Polyhaven ID nahi mila** → downloader khud milta-julta asset chunta hai; ya `assets.json` mein ID badlo.
-- Blender mein physics scrub karne se sim reset hota hai – frame 1 se Space dabake dekho.
+**Current project capabilities**
+- Imported vehicle geometry and existing material slots.
+- Blender rigid-body simulation and breakable constraints for imported objects.
+- Impact detection and scripted localized front-end mesh deformation.
+- HDRI world lighting, PBR road / ground materials and environment assets.
+- Cinematic camera cuts, motion blur, Cycles rendering, denoising and GPU backend selection.
+- Reproducible procedural scatter using a configured random seed.
 
-## Folder
+**Not BeamNG-equivalent**
+- No FEM / nonlinear shell solver for sheet metal.
+- No physically validated crumple zones, strain-rate material model, weld failure, or crash-energy model.
+- No guaranteed per-panel glass fracture or physically simulated laminated windshield.
+- No validated suspension kinematics / tire model comparable to a dedicated vehicle simulator.
+- No promise of 60 rendered frames per second; 60 FPS is the output timeline rate.
+
+A future FEM/soft-body stage would require purpose-built panel meshes, material calibration, a solver integration, and extensive collision / stability tests. Merely increasing mesh density or adding shape keys does not create FEM.
+
+## Repository layout
+
 ```
-config.json         <- sab settings
-assets.json         <- Polyhaven IDs
-run.py              <- ek-command runner
-scripts/01_download_assets.py   (Polyhaven downloader)
-scripts/02_build_scene.py       (scene + physics + crumple + cameras + render)
-scripts/03_preview.py           (preview stills)
-cars/  assets/  scene/  output/
+run.py
+config.json
+assets.json
+cars/                         # GLB vehicle assets
+assets/                       # HDRI, PBR textures and environment models
+scripts/01_download_assets.py
+scripts/02_build_scene.py     # crash scene + rigid bodies + deformation
+scripts/03_preview.py
+scripts/04_add_environment.py
+scripts/05_color_pool_scene.py
+scripts/06_quality_pipeline.py # configurable Cycles quality post-process
+scene/                        # generated .blend files
+output/                       # generated previews and renders
 ```
-Polyhaven assets CC0 hain (free, commercial use OK). Car model ka license khud check karo.
+
+Generated `.blend`, previews and videos are local build outputs; do not commit large generated renders unless intentionally versioning them.

@@ -139,6 +139,7 @@ The survival prototype is built independently and does not overwrite `scene/cras
 
 ```powershell
 python run.py vehicle-audit
+python run.py download
 python run.py survival-build
 python run.py survival-preview
 python run.py survival-open
@@ -152,12 +153,14 @@ This first stage is a cinematic prototype: vehicle travel is keyframed and cours
 ## Survival environment quality upgrade
 
 The separate `vehicle_survival.blend` builder now creates a more detailed natural setting:
-- rolling subdivided terrain instead of the original flat green slab;
-- procedural tree belts, leafy crowns, shrubs, rocks, gravel shoulders and distant hills;
+- rolling subdivided terrain with a natural green procedural base and distant hills;
+- optimized linked instances of scanned CC0 tree, pine sapling, grass and mossy-rock GLTF assets (downloaded through the existing Poly Haven asset downloader);
 - repository HDRI lighting when the HDR file is present;
-- scanned PBR asphalt, grass/rock and gravel diffuse, roughness and normal maps;
-- a side-positioned petrol-station shop, glass frontage, fuel pumps, canopy supports, forecourt markings and lights;
-- a revised opening camera aimed at the station and vehicle queue.
+- scanned PBR asphalt and gravel diffuse, roughness and normal maps;
+- a more detailed side-positioned petrol-station shop with divided glazing, door hardware, fascia lettering, pump details, bollards, canopy trim and forecourt lights;
+- higher-quality cinematic sunlight and a 60% preview render for visual review.
+
+The scanned vegetation assets are decimated once per source mesh and then instanced with shared mesh data to reduce memory use. Run `python run.py download` before building so the models listed in `assets.json` are present.
 
 Build and inspect the low-cost preview before attempting a full animation render:
 

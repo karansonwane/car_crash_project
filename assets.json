@@ -1,0 +1,15 @@
+{
+  "_note": "Polyhaven IDs. ID galat/nahi mila to downloader khud milta-julta asset chun leta hai.",
+  "resolution": "2k",
+  "hdris": ["kloofendal_48d_partly_cloudy_puresky"],
+  "textures": {
+    "road": "asphalt_02",
+    "ground": "aerial_grass_rock",
+    "shoulder": "gravel_road"
+  },
+  "models": {
+    "trees": ["tree_small_02", "pine_sapling_small"],
+    "grass": ["grass_medium_01"],
+    "rocks": ["rock_boulder_small"]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "1) Download Polyhaven assets", "type": "shell", "command": "python run.py download", "problemMatcher": [] },
+    { "label": "2) Build scene (physics + crumple)", "type": "shell", "command": "python run.py build", "problemMatcher": [] },
+    { "label": "3) Preview stills", "type": "shell", "command": "python run.py preview 60 72 85 140", "problemMatcher": [] },
+    { "label": "4) Render full video", "type": "shell", "command": "python run.py render", "problemMatcher": [] },
+    { "label": "Open crash.blend in Blender", "type": "shell", "command": "python run.py open", "problemMatcher": [] }
+  ]
+}

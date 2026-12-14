@@ -1,0 +1,33 @@
+{
+  "_help": "Yahin se sab settings badlo. Script ko edit karne ki zaroorat nahi.",
+  "speed_kmh": 80,
+  "fps": 60,
+  "release_frame": 60,
+  "end_frame": 330,
+  "slowmo": 0.5,
+  "obstacle": "WALL",
+  "impact_offset_x": 0.35,
+  "break_strength": 0.5,
+  "crush_amount": 1.0,
+  "car_file": "soft-top-4x4.glb",
+"car_rotation_overrides": {
+  "walk-in-parcel-van.glb": 0
+},  "car_scale":
+ 1.0,
+  "car_color": [
+    0.55,
+    0.02,
+    0.03
+  ],
+  "trees": 70,
+  "grass": 500,
+  "rocks": 30,
+  "seed": 7,
+  "hdri_rotation_deg": 0,
+  "render": {
+    "width": 1920,
+    "height": 1080,
+    "samples": 128,
+    "motion_blur": true
+  }
+}

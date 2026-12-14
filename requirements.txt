@@ -1,0 +1,1 @@
+fake-bpy-module   # optional: VS Code autocomplete for bpy

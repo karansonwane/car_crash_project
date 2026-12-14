@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Ek command se poora pipeline.
+
+  python run.py download              Polyhaven assets download
+  python run.py build                 scene/crash.blend banao (physics + crumple + cameras)
+  python run.py preview 70 85 140     chhote preview stills (output/preview/)
+  python run.py render                poori video render (output/crash_*.mp4)
+  python run.py all                   download -> build -> render
+  python run.py open                  crash.blend Blender mein kholo
+  python run.py pool-build            scene/color_pool.blend banao
+  python run.py pool-open             color_pool.blend Blender mein kholo
+  python run.py pool-render           color pool video render
+"""
+import glob, os, shutil, subprocess, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+
+def find_blender():
+    env = os.environ.get("BLENDER")
+    if env and Path(env).exists():
+        return env
+    exe = shutil.which("blender")
+    if exe:
+        return exe
+    cands = (glob.glob(r"C:\Program Files\Blender Foundation\Blender *\blender.exe")
+             + glob.glob("/Applications/Blender.app/Contents/MacOS/Blender")
+             + ["/snap/bin/blender", "/usr/bin/blender", "/usr/local/bin/blender"]
+             + glob.glob(str(Path.home() / "Downloads/blender*/blender")))
+    for c in sorted(cands, reverse=True):
+        if Path(c).exists():
+            return c
+    sys.exit("Blender nahi mila. Blender install karo aur BLENDER env variable set karo.")
+
+
+def run(cmd):
+    print(">", " ".join(map(str, cmd)))
+    r = subprocess.run(cmd, cwd=ROOT)
+    if r.returncode:
+        sys.exit(r.returncode)
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return
+    cmd, rest = sys.argv[1], sys.argv[2:]
+    scene = ROOT / "scene" / "crash.blend"
+    pool_scene = ROOT / "scene" / "color_pool.blend"
+
+    if cmd == "download":
+        run([sys.executable, "scripts/01_download_assets.py"])
+    elif cmd == "build":
+        run([find_blender(), "-b", "--python", "scripts/02_build_scene.py"])
+    elif cmd == "preview":
+        run([find_blender(), "-b", str(scene), "--python", "scripts/03_preview.py", "--"] + rest)
+    elif cmd == "render":
+        if not scene.exists():
+            sys.exit("Pehle: python run.py build")
+        (ROOT / "output").mkdir(exist_ok=True)
+        run([find_blender(), "-b", str(scene), "-a"])
+    elif cmd == "all":
+        run([sys.executable, "scripts/01_download_assets.py"])
+        run([find_blender(), "-b", "--python", "scripts/02_build_scene.py"])
+        run([find_blender(), "-b", str(scene), "-a"])
+    elif cmd == "open":
+        subprocess.Popen([find_blender(), str(scene)])
+    elif cmd == "pool-build":
+        run([find_blender(), "-b", "--python", "scripts/05_color_pool_scene.py"])
+    elif cmd == "pool-open":
+        subprocess.Popen([find_blender(), str(pool_scene)])
+    elif cmd == "pool-render":
+        if not pool_scene.exists():
+            sys.exit("Pehle: python run.py pool-build")
+        (ROOT / "output").mkdir(exist_ok=True)
+        run([find_blender(), "-b", str(pool_scene), "-a"])
+    else:
+        print(__doc__)
+
+
+if __name__ == "__main__":
+    main()

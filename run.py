@@ -10,6 +10,10 @@
   python run.py pool-build | pool-open | pool-render
   python run.py validate              validate project files and config without Blender
   python run.py vehicle-audit         inspect all vehicle models without changing assets
+  python run.py survival-build        build separate vehicle survival scene
+  python run.py survival-preview      render one low-cost preview frame
+  python run.py survival-open         open survival scene in Blender
+  python run.py survival-render       render survival animation
 """
 import glob, json, os, shutil, subprocess, sys
 from pathlib import Path
@@ -75,6 +79,7 @@ def main():
     cmd, rest = sys.argv[1], sys.argv[2:]
     scene = ROOT / "scene" / "crash.blend"
     pool_scene = ROOT / "scene" / "color_pool.blend"
+    survival_scene = ROOT / "scene" / "vehicle_survival.blend"
 
     if cmd == "validate":
         validate()
@@ -97,6 +102,20 @@ def main():
         subprocess.Popen([find_blender(), str(scene)])
     elif cmd == "vehicle-audit":
         run([find_blender(), "-b", "--python", "scripts/07_vehicle_asset_audit.py"])
+    elif cmd == "survival-build":
+        run([find_blender(), "-b", "--python", "scripts/08_vehicle_survival.py"])
+    elif cmd == "survival-preview":
+        if not survival_scene.exists():
+            sys.exit("Build first: python run.py survival-build")
+        run([find_blender(), "-b", str(survival_scene), "--python-expr", "import bpy; s=bpy.context.scene; s.frame_set(1); s.render.resolution_percentage=40; s.render.filepath=r\"" + str(ROOT / "output" / "survival_preview") + "\"; bpy.ops.render.render(write_still=True)"])
+    elif cmd == "survival-open":
+        if not survival_scene.exists():
+            sys.exit("Build first: python run.py survival-build")
+        subprocess.Popen([find_blender(), str(survival_scene)])
+    elif cmd == "survival-render":
+        if not survival_scene.exists():
+            sys.exit("Build first: python run.py survival-build")
+        run([find_blender(), "-b", str(survival_scene), "-a"])
     elif cmd == "pool-build":
         run([find_blender(), "-b", "--python", "scripts/05_color_pool_scene.py"])
     elif cmd == "pool-open":

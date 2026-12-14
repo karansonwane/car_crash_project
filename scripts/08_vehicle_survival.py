@@ -8,7 +8,7 @@ soft-body vehicle dynamics solver.
 """
 import bpy, json, math, random
 from pathlib import Path
-from mathutils import Vector
+from mathutils import Vector, Matrix
 
 ROOT = Path(__file__).resolve().parent.parent
 CARS = ROOT / "cars"

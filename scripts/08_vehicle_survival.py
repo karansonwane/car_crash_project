@@ -118,20 +118,185 @@ def animate_vehicle(root, start, finish, start_frame, end_frame):
     # Blender's default keyframe interpolation is Bezier, which is suitable here.
     root["motion"]="cinematic keyframed path; obstacle collisions are scene rigid bodies"
 
+
+def procedural_mat(name, color_a, color_b, scale, roughness=0.9, bump_strength=0.22):
+    material=bpy.data.materials.new(name)
+    material.use_nodes=True
+    nodes=material.node_tree.nodes
+    links=material.node_tree.links
+    bs=nodes.get("Principled BSDF")
+    bs.inputs["Roughness"].default_value=roughness
+    noise=nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value=scale
+    noise.inputs["Detail"].default_value=7.0
+    noise.inputs["Roughness"].default_value=.72
+    ramp=nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color=(*color_a,1)
+    ramp.color_ramp.elements[1].color=(*color_b,1)
+    links.new(noise.outputs["Fac"],ramp.inputs["Fac"])
+    links.new(ramp.outputs["Color"],bs.inputs["Base Color"])
+    bump=nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value=bump_strength
+    bump.inputs["Distance"].default_value=.08
+    links.new(noise.outputs["Fac"],bump.inputs["Height"])
+    links.new(bump.outputs["Normal"],bs.inputs["Normal"])
+    return material
+
+def build_real_environment():
+    rng=random.Random(731)
+    scene=bpy.context.scene
+    # Detailed PBR asphalt: aggregate colour variation and fine surface relief.
+    road=ASPHALT
+    nodes=road.node_tree.nodes
+    links=road.node_tree.links
+    bs=nodes.get("Principled BSDF")
+    bs.inputs["Roughness"].default_value=.94
+    noise=nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value=155
+    noise.inputs["Detail"].default_value=4
+    ramp=nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].color=(.012,.014,.016,1)
+    ramp.color_ramp.elements[1].color=(.085,.09,.095,1)
+    links.new(noise.outputs["Fac"],ramp.inputs["Fac"])
+    links.new(ramp.outputs["Color"],bs.inputs["Base Color"])
+    bump=nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value=.28
+    bump.inputs["Distance"].default_value=.035
+    links.new(noise.outputs["Fac"],bump.inputs["Height"])
+    links.new(bump.outputs["Normal"],bs.inputs["Normal"])
+    grass=procedural_mat("PBR | natural meadow grass",(.018,.045,.012),(.19,.25,.065),4.2,.98,.34)
+    soil=procedural_mat("PBR | exposed soil and gravel",(.045,.032,.018),(.26,.19,.095),22,.98,.3)
+    bark=procedural_mat("PBR | tree bark",(.035,.016,.008),(.19,.075,.025),18,.96,.2)
+    leaves=[
+        procedural_mat("Foliage | forest green",(.008,.035,.008),(.035,.13,.018),5,.92,.14),
+        procedural_mat("Foliage | sunlit green",(.025,.065,.008),(.14,.23,.035),6,.9,.12),
+        procedural_mat("Foliage | olive variation",(.035,.055,.008),(.17,.17,.028),7,.92,.12)]
+    # Replace the flat terrain slab with a large rolling subdivided landscape.
+    old=bpy.data.objects.get("Terrain")
+    if old: bpy.data.objects.remove(old,do_unlink=True)
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=110,y_subdivisions=110,size=1,location=(0,24,-1.1))
+    terrain=bpy.context.object
+    terrain.name="Landscape | rolling terrain"
+    terrain.scale=(330,290,1)
+    bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
+    for vertex in terrain.data.vertices:
+        x=vertex.co.x
+        y=vertex.co.y+24
+        edge=max(0.0,min(1.0,(abs(x)-10.5)/42.0))
+        hills=(math.sin(x*.031+1.4)*math.cos(y*.024)+.42*math.sin(y*.057+x*.019))
+        vertex.co.z += edge*(.15+abs(hills)*2.4)+max(0,abs(x)-65)*.025
+    for poly in terrain.data.polygons: poly.use_smooth=True
+    terrain.data.materials.append(grass)
+    # Irregular low-poly tree silhouettes, placed outside the driving corridor.
+    for side in (-1,1):
+        for i in range(48):
+            x=side*rng.uniform(16,105)
+            y=rng.uniform(-90,145)
+            if -87<y<-31 and abs(x)<28: continue
+            scale=rng.uniform(.75,1.35)
+            height=rng.uniform(5.0,8.5)*scale
+            trunk=cylinder("Forest | tree trunk",(x,y,height*.34),.19*scale,height*.68,bark)
+            trunk.rotation_euler[0]=rng.uniform(-.08,.08)
+            for j in range(4):
+                z=height*(.48+j*.105)
+                radius=scale*rng.uniform(1.05,1.55)*(1-j*.08)
+                bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2,radius=1,location=(x+rng.uniform(-.3,.3),y+rng.uniform(-.3,.3),z))
+                crown=bpy.context.object
+                crown.name="Forest | leafy crown"
+                crown.scale=(radius,radius*.82,radius*.9)
+                crown.data.materials.append(rng.choice(leaves))
+    # Bush clusters and roadside grass tufts add scale near the camera.
+    for i in range(190):
+        side=rng.choice((-1,1))
+        x=side*rng.uniform(11.5,48)
+        y=rng.uniform(-88,140)
+        if -86<y<-32 and abs(x)<20: continue
+        radius=rng.uniform(.35,1.0)
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1,radius=radius,location=(x,y,radius*.45))
+        bush=bpy.context.object
+        bush.name="Forest | roadside shrub"
+        bush.scale=(1.35,1.0,.72)
+        bush.data.materials.append(rng.choice(leaves))
+    # Scattered natural boulders using procedural rock geometry.
+    rockmat=procedural_mat("PBR | weathered mossy rock",(.035,.045,.028),(.22,.23,.16),13,.96,.28)
+    for i in range(52):
+        side=rng.choice((-1,1))
+        x=side*rng.uniform(11.5,32)
+        y=rng.uniform(-80,140)
+        if -86<y<-32 and abs(x)<18: continue
+        radius=rng.uniform(.35,1.35)
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2,radius=radius,location=(x,y,radius*.48))
+        rock=bpy.context.object
+        rock.name="Landscape | natural boulder"
+        rock.scale=(rng.uniform(.8,1.7),rng.uniform(.8,1.5),rng.uniform(.45,.95))
+        rock.data.materials.append(rockmat)
+    # Soft distant hills break the flat horizon.
+    hillmat=procedural_mat("Landscape | distant hill vegetation",(.025,.065,.025),(.13,.19,.055),3,.98,.2)
+    for side in (-1,1):
+        for i in range(6):
+            x=side*(92+i*16)
+            y=-35+i*34
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=32,ring_count=16,radius=1,location=(x,y,1))
+            hill=bpy.context.object
+            hill.name="Landscape | distant rolling hill"
+            hill.scale=(30,25,rng.uniform(9,19))
+            hill.data.materials.append(hillmat)
+            for poly in hill.data.polygons: poly.use_smooth=True
+    # Gravel shoulders, drainage channels and roadside dirt margins.
+    for side in (-1,1):
+        cube("Roadside gravel shoulder",(side*10.2,24,-.18),(2.3,190,.22),soil)
+        cube("Roadside drainage channel",(side*12.0,24,-.38),(.55,190,.5),DARK,.12)
+        for i in range(35):
+            y=rng.uniform(-68,130)
+            x=side*rng.uniform(10.8,14.8)
+            cylinder("Roadside gravel scatter",(x,y,-.055),rng.uniform(.12,.42),.08,soil)
+    # HDRI from the repository for believable sky reflections and ambient light.
+    hdr=ROOT/"assets"/"hdri"/"kloofendal_48d_partly_cloudy_puresky.hdr"
+    world=scene.world or bpy.data.worlds.new("Survival | natural HDRI world")
+    scene.world=world
+    world.use_nodes=True
+    bg=world.node_tree.nodes.get("Background")
+    if hdr.exists():
+        try:
+            env=world.node_tree.nodes.new("ShaderNodeTexEnvironment")
+            env.image=bpy.data.images.load(str(hdr),check_existing=True)
+            coord=world.node_tree.nodes.new("ShaderNodeTexCoord")
+            mapping=world.node_tree.nodes.new("ShaderNodeMapping")
+            world.node_tree.links.new(coord.outputs["Generated"],mapping.inputs["Vector"])
+            world.node_tree.links.new(mapping.outputs["Vector"],env.inputs["Vector"])
+            world.node_tree.links.new(env.outputs["Color"],bg.inputs["Color"])
+            bg.inputs["Strength"].default_value=.55
+            log("Loaded repository HDRI:",hdr.name)
+        except Exception as exc:
+            log("HDRI could not be loaded:",exc)
+    log("Natural environment generated: rolling terrain, trees, shrubs, rocks, gravel and HDRI")
+
 def make_station():
-    # Forecourt and realistic simple petrol-station architecture.
-    cube("Petrol station forecourt",(0,-60,-.35),(34,55,.7),CONCRETE)
-    cube("Station building",(0,-75,3),(25,12,6),CONCRETE,.25)
-    cube("Station fascia",(0,-68.8,5.7),(25,.35,1.5),RED,.08)
-    cube("Station canopy roof",(0,-55,6.6),(31,15,.65),RED,.2)
+    # Forecourt: shop moved to the side so it never blocks the vehicle queue.
+    cube("Petrol station forecourt",(0,-60,-.35),(38,55,.7),CONCRETE)
+    cube("Station shop building",(-24,-64,3),(14,18,6),CONCRETE,.35)
+    cube("Shop glass facade",(-16.88,-64,3),(.08,12,3.8),GLASS,.03)
+    cube("Shop entrance",(-16.8,-64,1.55),(.12,2,3.1),METAL,.04)
+    cube("Station fascia",(-24,-54.7,5.5),(14,.35,1.2),RED,.08)
+    cube("Petrol station canopy roof",(0,-57,6.6),(27,17,.65),RED,.2)
     for x in (-12,12):
-        cube("Canopy column",(x,-55,3.2),(.55,.55,6.4),WHITE,.08)
-    for x in (-7,0,7):
-        cube("Fuel pump base",(x,-59,1.0),(1.5,1.2,2),WHITE,.12)
-        cube("Fuel pump display",(x,-59,2.2),(1.25,.12,.5),GLASS,.04)
-        for dx in (-.45,.45): cylinder("Pump hose reel",(x+dx,-59.5,1.8),.09,.12,METAL,(math.pi/2,0,0))
-    cube("Station sign post",(-15,-68,8),(.35,.35,8),METAL)
-    cube("Station sign",(-15,-68,12),(7,.35,2.4),RED,.12)
+        for y in (-63,-51):
+            cube("Canopy support column",(x,y,3.2),(.42,.42,6.4),WHITE,.08)
+    for x in (-8,0,8):
+        cube("Fuel pump island",(x,-59,.28),(2.2,2.2,.55),CONCRETE,.12)
+        cube("Fuel pump body",(x,-59,1.35),(.95,.85,2.1),WHITE,.12)
+        cube("Digital fuel display",(x,-58.53,1.75),(.72,.035,.42),GLASS,.025)
+        cube("Fuel nozzle",(x+.58,-59,1.35),(.12,.18,.38),METAL,.04)
+        cylinder("Fuel hose",(x+.58,-59.2,1.05),.045,.65,DARK)
+    cube("Station sign pole",(-17,-72,7),(.3,.3,7),METAL)
+    cube("Station sign",(-17,-72,10.8),(8,.45,2.1),RED,.12)
+    cube("Station logo panel",(-17,-71.73,10.8),(6.8,.04,1.2),WHITE,.04)
+    for x in (-2,4):
+        for y in (-79,-73,-67):
+            cube("Forecourt parking bay line",(x,y,.025),(.12,5,.035),WHITE)
+    for x in (-18,15):
+        cube("Forecourt light pole",(x,-45,5),(.18,.18,10),METAL)
+        cylinder("Forecourt lamp",(x,-45,9.8),.42,.2,WHITE)
 
 def make_road():
     cube("Continuous asphalt survival route",(0,24,-.55),(18,190,1.1),ASPHALT)
@@ -200,11 +365,11 @@ def make_lights_camera():
     # Opening composition: show the petrol station exit and the six-vehicle queue.
     # Keep the camera low enough for the vehicles to read clearly, rather than
     # looking down the entire empty road from a distant aerial position.
-    bpy.ops.object.camera_add(location=(32,-112,22))
+    bpy.ops.object.camera_add(location=(34,-112,25))
     cam=bpy.context.object; cam.name="Survival opening camera"
-    target=Vector((0,-49,1.2)); direction=target-cam.location
+    target=Vector((0,-55,1.8)); direction=target-cam.location
     cam.rotation_euler=direction.to_track_quat("-Z","Y").to_euler()
-    cam.data.lens=35; bpy.context.scene.camera=cam
+    cam.data.lens=38; cam.data.clip_end=1000; bpy.context.scene.camera=cam
 
 def main():
     if not REPORT.exists(): raise FileNotFoundError("Run python run.py vehicle-audit first.")
@@ -233,7 +398,7 @@ def main():
     scene.render.use_motion_blur=True
     scene.render.image_settings.color_mode="RGBA"
     scene.render.resolution_percentage=70
-    make_station(); make_road(); make_levels()
+    make_station(); make_road(); make_levels(); build_real_environment()
     roots=[]
     # Queue vehicles at the forecourt exit; they depart in sequence toward the challenge.
     for i,name in enumerate(VEHICLES):

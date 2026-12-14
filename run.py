@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""Ek command se poora pipeline.
+"""One-command Blender pipeline.
 
-  python run.py download              Polyhaven assets download
-  python run.py build                 scene/crash.blend banao (physics + crumple + cameras)
-  python run.py preview 70 85 140     chhote preview stills (output/preview/)
-  python run.py render                poori video render (output/crash_*.mp4)
+  python run.py download
+  python run.py build                 build crash scene + apply quality profile
+  python run.py preview 70 85 140
+  python run.py render
   python run.py all                   download -> build -> render
-  python run.py open                  crash.blend Blender mein kholo
-  python run.py pool-build            scene/color_pool.blend banao
-  python run.py pool-open             color_pool.blend Blender mein kholo
-  python run.py pool-render           color pool video render
+  python run.py open
+  python run.py pool-build | pool-open | pool-render
+  python run.py validate              validate project files and config without Blender
 """
-import glob, os, shutil, subprocess, sys
+import glob, json, os, shutil, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -28,17 +27,44 @@ def find_blender():
              + glob.glob("/Applications/Blender.app/Contents/MacOS/Blender")
              + ["/snap/bin/blender", "/usr/bin/blender", "/usr/local/bin/blender"]
              + glob.glob(str(Path.home() / "Downloads/blender*/blender")))
-    for c in sorted(cands, reverse=True):
-        if Path(c).exists():
-            return c
-    sys.exit("Blender nahi mila. Blender install karo aur BLENDER env variable set karo.")
+    for candidate in sorted(cands, reverse=True):
+        if Path(candidate).exists():
+            return candidate
+    sys.exit("Blender not found. Install Blender 4.2+ and set BLENDER if needed.")
 
 
 def run(cmd):
-    print(">", " ".join(map(str, cmd)))
-    r = subprocess.run(cmd, cwd=ROOT)
-    if r.returncode:
-        sys.exit(r.returncode)
+    print(">", " ".join(map(str, cmd)), flush=True)
+    result = subprocess.run(cmd, cwd=ROOT)
+    if result.returncode:
+        sys.exit(result.returncode)
+
+
+def build_crash(blender):
+    run([blender, "-b", "--python", "scripts/02_build_scene.py"])
+    scene = ROOT / "scene" / "crash.blend"
+    run([blender, "-b", str(scene), "--python", "scripts/06_quality_pipeline.py"])
+
+
+def validate():
+    cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+    required = ["run.py", "config.json", "assets.json", "scripts/02_build_scene.py",
+                "scripts/03_preview.py", "scripts/05_color_pool_scene.py",
+                "scripts/06_quality_pipeline.py"]
+    missing = [p for p in required if not (ROOT / p).is_file()]
+    if missing:
+        sys.exit("Missing project files: " + ", ".join(missing))
+    car = ROOT / cfg.get("car_file", "")
+    if not car.is_file():
+        sys.exit(f"Configured vehicle model not found: {car}")
+    render = cfg.get("render", {})
+    if int(render.get("width", 0)) < 1 or int(render.get("height", 0)) < 1:
+        sys.exit("Render width and height must be positive.")
+    if int(cfg.get("fps", 0)) < 1 or int(cfg.get("end_frame", 0)) < 2:
+        sys.exit("Invalid FPS or end_frame.")
+    print("Project validation passed.")
+    print("Vehicle:", car.relative_to(ROOT))
+    print("Render:", render["width"], "x", render["height"], "@", cfg["fps"], "fps")
 
 
 def main():
@@ -49,20 +75,22 @@ def main():
     scene = ROOT / "scene" / "crash.blend"
     pool_scene = ROOT / "scene" / "color_pool.blend"
 
-    if cmd == "download":
+    if cmd == "validate":
+        validate()
+    elif cmd == "download":
         run([sys.executable, "scripts/01_download_assets.py"])
     elif cmd == "build":
-        run([find_blender(), "-b", "--python", "scripts/02_build_scene.py"])
+        build_crash(find_blender())
     elif cmd == "preview":
         run([find_blender(), "-b", str(scene), "--python", "scripts/03_preview.py", "--"] + rest)
     elif cmd == "render":
         if not scene.exists():
-            sys.exit("Pehle: python run.py build")
+            sys.exit("Build first: python run.py build")
         (ROOT / "output").mkdir(exist_ok=True)
         run([find_blender(), "-b", str(scene), "-a"])
     elif cmd == "all":
         run([sys.executable, "scripts/01_download_assets.py"])
-        run([find_blender(), "-b", "--python", "scripts/02_build_scene.py"])
+        build_crash(find_blender())
         run([find_blender(), "-b", str(scene), "-a"])
     elif cmd == "open":
         subprocess.Popen([find_blender(), str(scene)])
@@ -72,7 +100,7 @@ def main():
         subprocess.Popen([find_blender(), str(pool_scene)])
     elif cmd == "pool-render":
         if not pool_scene.exists():
-            sys.exit("Pehle: python run.py pool-build")
+            sys.exit("Build first: python run.py pool-build")
         (ROOT / "output").mkdir(exist_ok=True)
         run([find_blender(), "-b", str(pool_scene), "-a"])
     else:

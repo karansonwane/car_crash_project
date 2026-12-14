@@ -44,7 +44,7 @@ def run(cmd):
 def build_crash(blender):
     run([blender, "-b", "--python", "scripts/02_build_scene.py"])
     scene = ROOT / "scene" / "crash.blend"
-    run([blender, "-b", str(scene), "--python", "scripts/06_quality_pipeline.py"])
+    run([blender, "-b", str(scene), "--python", "scripts/06_quality_pipeline.py", "scripts/07_vehicle_asset_audit.py"])
 
 
 def validate():

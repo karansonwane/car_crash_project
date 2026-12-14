@@ -202,7 +202,7 @@ def build_real_environment():
     bump.inputs["Distance"].default_value=.035
     links.new(noise.outputs["Fac"],bump.inputs["Height"])
     links.new(bump.outputs["Normal"],bs.inputs["Normal"])
-    grass=procedural_mat("PBR | natural meadow grass",(.018,.045,.012),(.19,.25,.065),4.2,.98,.34)
+    grass=procedural_mat("PBR | lush green natural grass",(.006,.028,.004),(.055,.19,.018),7.5,.98,.22)
     soil=procedural_mat("PBR | exposed soil and gravel",(.045,.032,.018),(.26,.19,.095),22,.98,.3)
     apply_pbr_maps(road,"asphalt_02","asphalt_02",24)
     apply_pbr_maps(soil,"gravel_road","gravel_road",16)
@@ -334,71 +334,55 @@ def build_real_environment():
             log("HDRI could not be loaded:",exc)
     log("Natural environment generated: rolling terrain, trees, shrubs, rocks, gravel and HDRI")
 
+
 def make_station():
-    # Forecourt: shop moved to the side so it never blocks the vehicle queue.
-    cube("Petrol station forecourt",(0,-60,-.35),(38,55,.7),CONCRETE)
-    cube("Station shop building",(-24,-64,3),(14,18,6),CONCRETE,.35)
-    cube("Shop glass facade",(-16.88,-64,3),(.08,12,3.8),GLASS,.03)
-    cube("Shop entrance",(-16.8,-64,1.55),(.12,2,3.1),METAL,.04)
-    cube("Station fascia",(-24,-54.7,5.5),(14,.35,1.2),RED,.08)
-    cube("Petrol station canopy roof",(0,-57,6.6),(27,17,.65),RED,.2)
-    for x in (-12,12):
-        for y in (-63,-51):
-            cube("Canopy support column",(x,y,3.2),(.42,.42,6.4),WHITE,.08)
-    for x in (-8,0,8):
-        cube("Fuel pump island",(x,-59,.28),(2.2,2.2,.55),CONCRETE,.12)
-        cube("Fuel pump body",(x,-59,1.35),(.95,.85,2.1),WHITE,.12)
-        cube("Digital fuel display",(x,-58.53,1.75),(.72,.035,.42),GLASS,.025)
-        cube("Fuel nozzle",(x+.58,-59,1.35),(.12,.18,.38),METAL,.04)
-        cylinder("Fuel hose",(x+.58,-59.2,1.05),.045,.65,DARK)
-    cube("Station sign pole",(-17,-72,7),(.3,.3,7),METAL)
-    cube("Station sign",(-17,-72,10.8),(8,.45,2.1),RED,.12)
-    cube("Station logo panel",(-17,-71.73,10.8),(6.8,.04,1.2),WHITE,.04)
-    for x in (-2,4):
-        for y in (-79,-73,-67):
-            cube("Forecourt parking bay line",(x,y,.025),(.12,5,.035),WHITE)
-    for x in (-18,15):
-        cube("Forecourt light pole",(x,-45,5),(.18,.18,10),METAL)
-        cylinder("Forecourt lamp",(x,-45,9.8),.42,.2,WHITE)
-    # Shop facade depth, framed glazing, door hardware and architectural trim.
-    for x in (-27.8,-24.0,-20.2):
-        cube("Shop front window glass",(x,-54.92,3.15),(3.1,.08,2.8),GLASS,.035)
-        for dx in (-1.62,1.62):
-            cube("Shop window mullion",(x+dx,-54.82,3.15),(.09,.12,3.0),METAL,.025)
-        cube("Shop window sill",(x,-54.78,1.68),(3.35,.22,.14),WHITE,.025)
-        cube("Shop window lintel",(x,-54.78,4.65),(3.35,.22,.14),WHITE,.025)
-    cube("Shop door frame",(-17.0,-54.86,2.0),(1.65,.18,4.1),METAL,.04)
-    cube("Shop door glass",(-17.0,-54.74,2.0),(1.35,.06,3.75),GLASS,.025)
-    cylinder("Shop door handle",(-16.25,-54.61,2.0),.045,.32,METAL,(math.pi/2,0,0))
-    cube("Shop roof parapet",(-24,-64,6.15),(14.4,18.4,.35),WHITE,.08)
-    cube("Canopy front fascia",(0,-48.35,6.25),(27,.28,.5),RED,.05)
-    cube("Canopy side fascia",(13.35,-57,6.25),(.28,17,.5),RED,.05)
-    # Fuel station sign lettering (environment signage, not story subtitles).
-    bpy.ops.object.text_add(location=(-20.8,-72.28,10.35),rotation=(math.pi/2,0,0))
-    sign_text=bpy.context.object; sign_text.name="Station sign | FUEL"
-    sign_text.data.body="FUEL"
-    sign_text.data.align_x="CENTER"; sign_text.data.align_y="CENTER"
-    sign_text.data.size=1.05; sign_text.data.extrude=.012
-    sign_text.data.materials.append(RED)
-    # Pump safety bollards and lane guidance.
-    for x in (-16,-12,-6,-2,2,6,10,14):
-        cylinder("Fuel forecourt safety bollard",(x,-62,.62),.12,1.2,YELLOW)
-    for y in (-83,-77,-71):
-        cube("Forecourt lane divider",(10,y,.025),(.12,4,.035),YELLOW)
+    """Import the complete CC0 station pack and place it beside (not on) the road."""
+    path=ROOT/"assets"/"models"/"petrol_station_cc0.glb"
+    if not path.is_file():
+        raise FileNotFoundError("Missing petrol station model. Run python run.py survival-build to download it.")
+    before=set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(path))
+    imported=[o for o in bpy.data.objects if o not in before]
+    meshes=[o for o in imported if o.type=="MESH"]
+    if not meshes:
+        raise RuntimeError("The downloaded petrol station GLB contains no mesh objects.")
+    bpy.context.view_layer.update()
+    pts=[o.matrix_world @ Vector(corner) for o in meshes for corner in o.bound_box]
+    lo=Vector((min(p.x for p in pts),min(p.y for p in pts),min(p.z for p in pts)))
+    hi=Vector((max(p.x for p in pts),max(p.y for p in pts),max(p.z for p in pts)))
+    center=(lo+hi)*.5
+    root=bpy.data.objects.new("Imported CC0 Petrol Station Root",None)
+    bpy.context.scene.collection.objects.link(root)
+    root.location=center
+    for obj in imported:
+        world=obj.matrix_world.copy()
+        obj.parent=root
+        obj.matrix_world=world
+    # The source pack is authored with its forecourt frontage along -Y.
+    # Rotate the station so its entrance/forecourt faces the road from the left side.
+    root.rotation_euler.z=math.radians(90)
+    root.location=(-37.0,-58.0,(hi.z-lo.z)*.5+.03)
+    root["asset_source"]="3DAssets.dev Petrol Station and Forecourt Shop"
+    root["license"]="CC0 1.0 Universal"
+    # Dedicated paved access spur from the forecourt to the road shoulder.
+    cube("Petrol station access driveway",(-18.0,-58.0,-.12),(20.0,13.0,.24),CONCRETE,.08)
+    cube("Station driveway road edge marking",(-9.25,-58.0,.015),(.14,12.0,.03),WHITE)
+    log("Imported CC0 petrol station pack:",len(meshes),"mesh objects | placed left of road")
+
 
 def make_road():
+    # Wide continuous asphalt route with paved shoulders; intentionally NO metal guardrails.
     cube("Continuous asphalt survival route",(0,24,-.55),(18,190,1.1),ASPHALT)
-    cube("Left road shoulder",(-10,24,-.48),(2,190,.8),CONCRETE)
-    cube("Right road shoulder",(10,24,-.48),(2,190,.8),CONCRETE)
+    cube("Left asphalt safety shoulder",(-10.0,24,-.43),(2.0,190,.78),ASPHALT,.06)
+    cube("Right asphalt safety shoulder",(10.0,24,-.43),(2.0,190,.78),ASPHALT,.06)
+    # Natural gravel verges, soft grass margins and white edge lines.
+    for side in (-1,1):
+        cube("Roadside gravel verge",(side*12.1,24,-.36),(2.2,190,.32),CONCRETE,.08)
+        cube("Road edge painted line",(side*9.0,24,.012),(.14,190,.025),WHITE)
     for y in range(-65,115,8):
         cube("Center lane dash",(0,y,-.005),(.16,3,.025),WHITE)
-    for x in (-9,9):
-        cube("Road edge line",(x,24,.01),(.14,190,.03),YELLOW)
-    cube("Terrain",(0,24,-1.35),(300,260,.7),GRASS)
-    # Crash barriers
-    for x in (-10.2,10.2):
-        cube("Guardrail beam",(x,25,1.0),(.22,180,.32),METAL,.06)
-        for y in range(-60,112,8): cube("Guardrail post",(x,y,.35),(.25,.3,1.7),METAL)
+    # Large natural landscape base sits below the sculpted grass terrain.
+    cube("Terrain",(0,24,-1.35),(330,290,.7),GRASS)
 
 def make_levels():
     # Speed breaker with beveled raised profile (collision-safe solid).
@@ -427,11 +411,11 @@ def make_levels():
     cube("Narrow bridge deck",(0,103,.1),(9,18,.8),CONCRETE,.12)
     for x in (-4.7,4.7):
         cube("Bridge steel rail",(x,103,1.2),(.3,18,2.2),METAL,.08)
-    # Rail crossing hazard, rails and warning gantry.
-    for x in (-1.2,1.2):
-        cube("Rail track",(x,119,.12),(.16,18,.24),METAL)
-    for y in range(111,129,2):
-        cube("Rail sleeper",(0,y,-.02),(3.5,.35,.18),CONCRETE)
+    # Railway crosses the road at 90 degrees. Rails run across X; sleepers sit under them.
+    for y in (117.8,120.2):
+        cube("Rail track | transverse crossing",(0,y,.12),(38,.16,.24),METAL)
+    for x in range(-18,19,2):
+        cube("Rail sleeper | transverse crossing",(x,119,-.02),(.35,3.5,.18),CONCRETE)
     for x in (-8,8):
         cube("Rail crossing signal pole",(x,119,3),(.35,.35,6),RED)
         cylinder("Crossing signal lamp",(x,118.7,4.3),.32,.2,RED,(math.pi/2,0,0))
@@ -518,9 +502,11 @@ def main():
             root=bpy.data.objects.new("RailHazardRoot",None); scene.collection.objects.link(root)
             for o in train_objs:
                 w=o.matrix_world.copy(); o.parent=root; o.matrix_world=w
-            root.location=(0,119,-lo.z+.05); root.scale=(.55,.55,.55)
-            root.location.y=110; root.keyframe_insert(data_path="location",frame=430)
-            root.location.y=128; root.keyframe_insert(data_path="location",frame=510)
+            root.location=(0,119,-lo.z*.55+.05); root.scale=(.55,.55,.55)
+            # Rotate the locomotive 90 degrees so it travels across the road, not along it.
+            root.rotation_euler.z=math.radians(90)
+            root.location.x=-38; root.keyframe_insert(data_path="location",frame=430)
+            root.location.x=38; root.keyframe_insert(data_path="location",frame=510)
     make_lights_camera()
     # Rigid-body world and static collision geometry for the course.
     bpy.ops.rigidbody.world_add()

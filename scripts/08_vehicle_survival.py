@@ -174,7 +174,7 @@ def build_real_environment():
     # Replace the flat terrain slab with a large rolling subdivided landscape.
     old=bpy.data.objects.get("Terrain")
     if old: bpy.data.objects.remove(old,do_unlink=True)
-    bpy.ops.mesh.primitive_grid_add(x_subdivisions=110,y_subdivisions=110,size=1,location=(0,24,-1.1))
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=110,y_subdivisions=110,size=1,location=(0,24,-.15))
     terrain=bpy.context.object
     terrain.name="Landscape | rolling terrain"
     terrain.scale=(330,290,1)

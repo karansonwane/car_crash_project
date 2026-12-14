@@ -308,7 +308,6 @@ def build_real_environment():
     # Gravel shoulders, drainage channels and roadside dirt margins.
     for side in (-1,1):
         cube("Roadside gravel shoulder",(side*10.2,24,-.18),(2.3,190,.22),soil)
-        cube("Roadside drainage channel",(side*12.0,24,-.38),(.55,190,.5),DARK,.12)
         for i in range(35):
             y=rng.uniform(-68,130)
             x=side*rng.uniform(10.8,14.8)

@@ -9,6 +9,7 @@
   python run.py open
   python run.py pool-build | pool-open | pool-render
   python run.py validate              validate project files and config without Blender
+  python run.py vehicle-audit         inspect all vehicle models without changing assets
 """
 import glob, json, os, shutil, subprocess, sys
 from pathlib import Path
@@ -94,6 +95,8 @@ def main():
         run([find_blender(), "-b", str(scene), "-a"])
     elif cmd == "open":
         subprocess.Popen([find_blender(), str(scene)])
+    elif cmd == "vehicle-audit":
+        run([find_blender(), "-b", "--python", "scripts/07_vehicle_asset_audit.py"])
     elif cmd == "pool-build":
         run([find_blender(), "-b", "--python", "scripts/05_color_pool_scene.py"])
     elif cmd == "pool-open":

@@ -55,7 +55,8 @@ def validate():
     cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
     required = ["run.py", "config.json", "assets.json", "scripts/02_build_scene.py",
                 "scripts/03_preview.py", "scripts/05_color_pool_scene.py",
-                "scripts/06_quality_pipeline.py"]
+                "scripts/06_quality_pipeline.py", "scripts/07_vehicle_asset_audit.py",
+                "scripts/08_vehicle_survival.py"]
     missing = [p for p in required if not (ROOT / p).is_file()]
     if missing:
         sys.exit("Missing project files: " + ", ".join(missing))

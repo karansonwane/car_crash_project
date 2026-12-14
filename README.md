@@ -148,3 +148,23 @@ python run.py survival-render
 The builder imports the six road-vehicle GLBs, creates a petrol-station forecourt and a continuous obstacle route, and places the steam locomotive as a railway-crossing hazard. It writes `scene/vehicle_survival.blend` and preview/render outputs under `output/`.
 
 This first stage is a cinematic prototype: vehicle travel is keyframed and course obstacles use rigid-body collision. It is **not** a full vehicle dynamics, suspension, FEM or soft-body crash solver. Inspect the preview before attempting a full animation render.
+
+## Survival environment quality upgrade
+
+The separate `vehicle_survival.blend` builder now creates a more detailed natural setting:
+- rolling subdivided terrain instead of the original flat green slab;
+- procedural tree belts, leafy crowns, shrubs, rocks, gravel shoulders and distant hills;
+- repository HDRI lighting when the HDR file is present;
+- scanned PBR asphalt, grass/rock and gravel diffuse, roughness and normal maps;
+- a side-positioned petrol-station shop, glass frontage, fuel pumps, canopy supports, forecourt markings and lights;
+- a revised opening camera aimed at the station and vehicle queue.
+
+Build and inspect the low-cost preview before attempting a full animation render:
+
+```powershell
+git pull origin upgrade/beamng-style-v1
+python run.py survival-build
+python run.py survival-preview
+```
+
+This is still an Eevee environment/animation prototype. Vehicle travel is keyframed and rigid-body collision geometry is provided for selected course objects; this does not implement BeamNG's soft-body vehicle solver, full suspension simulation, or mesh deformation. Do not treat the scene as a finished BeamNG-equivalent simulation.

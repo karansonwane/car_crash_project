@@ -205,7 +205,6 @@ def build_real_environment():
     grass=procedural_mat("PBR | natural meadow grass",(.018,.045,.012),(.19,.25,.065),4.2,.98,.34)
     soil=procedural_mat("PBR | exposed soil and gravel",(.045,.032,.018),(.26,.19,.095),22,.98,.3)
     apply_pbr_maps(road,"asphalt_02","asphalt_02",24)
-    apply_pbr_maps(grass,"aerial_grass_rock","aerial_grass_rock",20)
     apply_pbr_maps(soil,"gravel_road","gravel_road",16)
     bark=procedural_mat("PBR | tree bark",(.035,.016,.008),(.19,.075,.025),18,.96,.2)
     leaves=[
@@ -228,49 +227,72 @@ def build_real_environment():
         vertex.co.z += edge*(.15+abs(hills)*2.4)+max(0,abs(x)-65)*.025
     for poly in terrain.data.polygons: poly.use_smooth=True
     terrain.data.materials.append(grass)
-    # Irregular low-poly tree silhouettes, placed outside the driving corridor.
-    for side in (-1,1):
-        for i in range(48):
-            x=side*rng.uniform(16,105)
-            y=rng.uniform(-90,145)
-            if -87<y<-31 and abs(x)<28: continue
-            scale=rng.uniform(.75,1.35)
-            height=rng.uniform(5.0,8.5)*scale
-            trunk=cylinder("Forest | tree trunk",(x,y,height*.34),.19*scale,height*.68,bark)
-            trunk.rotation_euler[0]=rng.uniform(-.08,.08)
-            for j in range(4):
-                z=height*(.48+j*.105)
-                radius=scale*rng.uniform(1.05,1.55)*(1-j*.08)
-                bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2,radius=1,location=(x+rng.uniform(-.3,.3),y+rng.uniform(-.3,.3),z))
-                crown=bpy.context.object
-                crown.name="Forest | leafy crown"
-                crown.scale=(radius,radius*.82,radius*.9)
-                crown.data.materials.append(rng.choice(leaves))
-    # Bush clusters and roadside grass tufts add scale near the camera.
-    for i in range(190):
-        side=rng.choice((-1,1))
-        x=side*rng.uniform(11.5,48)
-        y=rng.uniform(-88,140)
-        if -86<y<-32 and abs(x)<20: continue
-        radius=rng.uniform(.35,1.0)
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1,radius=radius,location=(x,y,radius*.45))
-        bush=bpy.context.object
-        bush.name="Forest | roadside shrub"
-        bush.scale=(1.35,1.0,.72)
-        bush.data.materials.append(rng.choice(leaves))
-    # Scattered natural boulders using procedural rock geometry.
-    rockmat=procedural_mat("PBR | weathered mossy rock",(.035,.045,.028),(.22,.23,.16),13,.96,.28)
-    for i in range(52):
-        side=rng.choice((-1,1))
-        x=side*rng.uniform(11.5,32)
-        y=rng.uniform(-80,140)
-        if -86<y<-32 and abs(x)<18: continue
-        radius=rng.uniform(.35,1.35)
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2,radius=radius,location=(x,y,radius*.48))
-        rock=bpy.context.object
-        rock.name="Landscape | natural boulder"
-        rock.scale=(rng.uniform(.8,1.7),rng.uniform(.8,1.5),rng.uniform(.45,.95))
-        rock.data.materials.append(rockmat)
+    # Load real CC0 scanned GLTF vegetation and instance linked mesh data.
+    # Each source mesh is decimated once, then reused as linked geometry to keep VRAM sane.
+    def scatter_gltf(asset_id, count, scale_range, target_faces, y_range=(-92,145), x_range=(16,88)):
+        folder=ROOT/"assets"/"models"/asset_id
+        gltf=next(iter(folder.glob("*.gltf")),None) if folder.exists() else None
+        if gltf is None:
+            log("Missing scanned environment model:",asset_id,"- run python run.py download")
+            return 0
+        before=set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=str(gltf))
+        imported=[o for o in bpy.data.objects if o not in before]
+        meshes=[o for o in imported if o.type=="MESH"]
+        if not meshes:
+            log("No mesh data in environment asset:",asset_id)
+            return 0
+        bpy.context.view_layer.update()
+        # Decimate the source geometry once; linked instances reuse the same optimized mesh.
+        for source in meshes:
+            poly_count=len(source.data.polygons)
+            if poly_count>target_faces:
+                mod=source.modifiers.new("Optimized forest LOD","DECIMATE")
+                mod.ratio=max(.008,min(1.0,target_faces/float(poly_count)))
+                bpy.context.view_layer.objects.active=source
+                source.select_set(True)
+                bpy.ops.object.modifier_apply(modifier=mod.name)
+                source.select_set(False)
+        bpy.context.view_layer.update()
+        points=[o.matrix_world @ Vector(corner) for o in meshes for corner in o.bound_box]
+        lo=Vector((min(p.x for p in points),min(p.y for p in points),min(p.z for p in points)))
+        hi=Vector((max(p.x for p in points),max(p.y for p in points),max(p.z for p in points)))
+        center=(lo+hi)*.5
+        made=0
+        for index in range(count):
+            side=rng.choice((-1,1))
+            x=side*rng.uniform(*x_range)
+            y=rng.uniform(*y_range)
+            if -88<y<-28 and abs(x)<31: continue
+            scale=rng.uniform(*scale_range)
+            rotation=math.radians(rng.uniform(0,360))
+            # Follow the same broad terrain profile as the landscape grid.
+            local_y=y-24
+            edge=max(0.0,min(1.0,(abs(x)-10.5)/42.0))
+            hills=(math.sin(x*.031+1.4)*math.cos(y*.024)+.42*math.sin(y*.057+x*.019))
+            ground_z=-.15+edge*(.15+abs(hills)*2.4)+max(0,abs(x)-65)*.025
+            transform=(Matrix.Translation(Vector((x,y,ground_z)))
+                       @ Matrix.Rotation(rotation,4,"Z")
+                       @ Matrix.Diagonal((scale,scale,scale,1.0))
+                       @ Matrix.Translation(Vector((-center.x,-center.y,-lo.z))))
+            for source in meshes:
+                dup=source.copy()
+                dup.data=source.data
+                dup.name="Forest instance | "+asset_id
+                scene.collection.objects.link(dup)
+                dup.matrix_world=transform @ source.matrix_world
+            made+=1
+        for obj in imported:
+            if obj.name in bpy.data.objects: bpy.data.objects.remove(obj,do_unlink=True)
+        log("Scanned asset instances:",asset_id,made,"| source meshes:",len(meshes))
+        return made
+    scatter_gltf("tree_small_02",52,(1.25,2.15),42000)
+    scatter_gltf("pine_sapling_small",38,(1.4,2.4),18000)
+    scatter_gltf("grass_medium_01",260,(.35,.85),2500,y_range=(-88,140),x_range=(10.5,32))
+    scatter_gltf("rock_moss_set_02",44,(.45,1.2),7000,y_range=(-82,138),x_range=(11.5,38))
+    # Groundcover uses a restrained green palette rather than the tan aerial grass/rock scan.
+    # Low shrubs are instanced as small clumps, not repeated primitive spheres.
+    log("Scanned forest dressing complete")
     # Soft distant hills break the flat horizon.
     hillmat=procedural_mat("Landscape | distant hill vegetation",(.025,.065,.025),(.13,.19,.055),3,.98,.2)
     for side in (-1,1):
@@ -438,7 +460,9 @@ def main():
     scene.view_settings.view_transform="AgX"
     scene.render.use_motion_blur=True
     scene.render.image_settings.color_mode="RGBA"
-    scene.render.resolution_percentage=70
+    scene.render.resolution_percentage=100
+    if hasattr(scene,"eevee") and hasattr(scene.eevee,"taa_render_samples"):
+        scene.eevee.taa_render_samples=64
     make_station(); make_road(); make_levels(); build_real_environment()
     roots=[]
     # Queue vehicles at the forecourt exit; they depart in sequence toward the challenge.

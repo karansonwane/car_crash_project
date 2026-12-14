@@ -1,5 +1,5 @@
 {
-  "_help": "Yahin se sab settings badlo. Script ko edit karne ki zaroorat nahi.",
+  "_help": "Project settings. Use python run.py validate before building. High-quality 4K settings can be reduced for previews or limited GPUs.",
   "speed_kmh": 80,
   "fps": 60,
   "release_frame": 60,
@@ -9,25 +9,35 @@
   "impact_offset_x": 0.35,
   "break_strength": 0.5,
   "crush_amount": 1.0,
-  "car_file": "soft-top-4x4.glb",
-"car_rotation_overrides": {
-  "walk-in-parcel-van.glb": 0
-},  "car_scale":
- 1.0,
-  "car_color": [
-    0.55,
-    0.02,
-    0.03
-  ],
+  "car_file": "cars/soft-top-4x4.glb",
+  "car_rotation_z": 0,
+  "car_rotation_overrides": {
+    "walk-in-parcel-van.glb": 0
+  },
+  "car_scale": 1.0,
+  "car_color": [0.55, 0.02, 0.03],
   "trees": 70,
   "grass": 500,
   "rocks": 30,
   "seed": 7,
   "hdri_rotation_deg": 0,
   "render": {
-    "width": 1920,
-    "height": 1080,
-    "samples": 128,
-    "motion_blur": true
+    "profile": "4k_quality",
+    "width": 3840,
+    "height": 2160,
+    "percentage": 100,
+    "samples": 64,
+    "adaptive_threshold": 0.025,
+    "denoising": true,
+    "motion_blur": true,
+    "motion_blur_shutter": 0.35,
+    "max_bounces": 8,
+    "diffuse_bounces": 3,
+    "glossy_bounces": 4,
+    "transmission_bounces": 6,
+    "glare": true,
+    "glare_threshold": 1.5,
+    "look": "AgX - Medium High Contrast",
+    "exposure": 0.0
   }
 }

@@ -114,8 +114,8 @@ def animate_vehicle(root, start, finish, start_frame, end_frame):
     root.location.y=start; root.keyframe_insert(data_path="location",frame=start_frame)
     root.location.y=finish; root.keyframe_insert(data_path="location",frame=end_frame)
     root.rotation_euler.z=0; root.keyframe_insert(data_path="rotation_euler",frame=start_frame)
-    for fc in root.animation_data.action.fcurves:
-        for key in fc.keyframe_points: key.interpolation="BEZIER"
+    # Blender 5.x uses layered/slotted Actions; avoid legacy action.fcurves access.
+    # Blender's default keyframe interpolation is Bezier, which is suitable here.
     root["motion"]="cinematic keyframed path; obstacle collisions are scene rigid bodies"
 
 def make_station():

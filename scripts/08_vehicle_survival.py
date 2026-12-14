@@ -142,6 +142,44 @@ def procedural_mat(name, color_a, color_b, scale, roughness=0.9, bump_strength=0
     links.new(bump.outputs["Normal"],bs.inputs["Normal"])
     return material
 
+
+def apply_pbr_maps(material, folder, prefix, repeat=18):
+    texture_dir=ROOT/"assets"/"textures"/folder
+    diffuse=texture_dir/(prefix+"_Diffuse.jpg")
+    rough=texture_dir/(prefix+"_Rough.jpg")
+    normal=texture_dir/(prefix+"_nor_gl.jpg")
+    if not diffuse.exists():
+        log("PBR diffuse map missing:",diffuse)
+        return
+    nodes=material.node_tree.nodes
+    links=material.node_tree.links
+    bs=nodes.get("Principled BSDF")
+    texcoord=nodes.new("ShaderNodeTexCoord")
+    mapping=nodes.new("ShaderNodeMapping")
+    mapping.inputs["Scale"].default_value=(repeat,repeat,repeat)
+    links.new(texcoord.outputs["UV"],mapping.inputs["Vector"])
+    def image_node(path, label, color_space):
+        if not path.exists(): return None
+        node=nodes.new("ShaderNodeTexImage")
+        node.label=label
+        node.image=bpy.data.images.load(str(path),check_existing=True)
+        node.image.colorspace_settings.name=color_space
+        links.new(mapping.outputs["Vector"],node.inputs["Vector"])
+        return node
+    # Remove previous procedural colour/roughness/normal links before applying scanned maps.
+    for socket in (bs.inputs["Base Color"],bs.inputs["Roughness"],bs.inputs["Normal"]):
+        for link in list(socket.links): links.remove(link)
+    diff=image_node(diffuse,"Scanned PBR albedo","sRGB")
+    rough_node=image_node(rough,"Scanned PBR roughness","Non-Color")
+    normal_node=image_node(normal,"Scanned tangent-space normal","Non-Color")
+    if diff: links.new(diff.outputs["Color"],bs.inputs["Base Color"])
+    if rough_node: links.new(rough_node.outputs["Color"],bs.inputs["Roughness"])
+    if normal_node:
+        normal_map=nodes.new("ShaderNodeNormalMap")
+        links.new(normal_node.outputs["Color"],normal_map.inputs["Color"])
+        links.new(normal_map.outputs["Normal"],bs.inputs["Normal"])
+    log("Applied scanned PBR maps:",folder)
+
 def build_real_environment():
     rng=random.Random(731)
     scene=bpy.context.scene
@@ -166,6 +204,9 @@ def build_real_environment():
     links.new(bump.outputs["Normal"],bs.inputs["Normal"])
     grass=procedural_mat("PBR | natural meadow grass",(.018,.045,.012),(.19,.25,.065),4.2,.98,.34)
     soil=procedural_mat("PBR | exposed soil and gravel",(.045,.032,.018),(.26,.19,.095),22,.98,.3)
+    apply_pbr_maps(road,"asphalt_02","asphalt_02",24)
+    apply_pbr_maps(grass,"aerial_grass_rock","aerial_grass_rock",20)
+    apply_pbr_maps(soil,"gravel_road","gravel_road",16)
     bark=procedural_mat("PBR | tree bark",(.035,.016,.008),(.19,.075,.025),18,.96,.2)
     leaves=[
         procedural_mat("Foliage | forest green",(.008,.035,.008),(.035,.13,.018),5,.92,.14),

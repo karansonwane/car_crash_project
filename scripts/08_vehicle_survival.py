@@ -197,11 +197,14 @@ def make_lights_camera():
     bpy.ops.object.light_add(type="AREA", location=(0,-50,22))
     area=bpy.context.object; area.name="Station softbox"; area.data.energy=4500; area.data.shape="DISK"; area.data.size=18
     area.rotation_euler=(0,0,0)
-    bpy.ops.object.camera_add(location=(27,-82,32))
-    cam=bpy.context.object; cam.name="Survival cinematic camera"
-    target=Vector((0,25,0)); direction=target-cam.location
+    # Opening composition: show the petrol station exit and the six-vehicle queue.
+    # Keep the camera low enough for the vehicles to read clearly, rather than
+    # looking down the entire empty road from a distant aerial position.
+    bpy.ops.object.camera_add(location=(32,-112,22))
+    cam=bpy.context.object; cam.name="Survival opening camera"
+    target=Vector((0,-49,1.2)); direction=target-cam.location
     cam.rotation_euler=direction.to_track_quat("-Z","Y").to_euler()
-    cam.data.lens=42; bpy.context.scene.camera=cam
+    cam.data.lens=35; bpy.context.scene.camera=cam
 
 def main():
     if not REPORT.exists(): raise FileNotFoundError("Run python run.py vehicle-audit first.")

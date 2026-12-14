@@ -206,7 +206,16 @@ def main():
     if missing: raise FileNotFoundError("Required audited vehicle file(s) missing: "+", ".join(missing))
     SCENE_DIR.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    scene=bpy.context.scene; scene.render.engine="BLENDER_EEVEE_NEXT"
+    scene=bpy.context.scene
+    # Blender 4.x commonly exposes BLENDER_EEVEE_NEXT; Blender 5.3 in this
+    # environment exposes BLENDER_EEVEE. Select an engine supported at runtime.
+    engines={item.identifier for item in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items}
+    if "BLENDER_EEVEE_NEXT" in engines:
+        scene.render.engine="BLENDER_EEVEE_NEXT"
+    elif "BLENDER_EEVEE" in engines:
+        scene.render.engine="BLENDER_EEVEE"
+    else:
+        raise RuntimeError("No supported Eevee render engine found. Available: "+", ".join(sorted(engines)))
     scene.frame_start=1; scene.frame_end=END; scene.render.fps=FPS
     scene.render.resolution_x=1920; scene.render.resolution_y=1080; scene.render.resolution_percentage=100
     scene.render.image_settings.file_format="PNG"; scene.render.filepath=str(OUTPUT/"survival_")

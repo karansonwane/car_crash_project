@@ -34,15 +34,20 @@ def mat(name, color, metallic=0.0, rough=0.55, emission=0.0):
         p.inputs["Emission Color"].default_value=(*color,1); p.inputs["Emission Strength"].default_value=emission
     return m
 
-ASPHALT=mat("Road | textured charcoal",(.045,.05,.055),0,.88)
-CONCRETE=mat("Concrete",(.28,.30,.31),0,.82)
-YELLOW=mat("Safety yellow",(.95,.55,.025),.1,.45)
-WHITE=mat("Road marking",(.88,.88,.82),0,.5)
-RED=mat("Station red",(.72,.025,.018),.15,.35)
-GLASS=mat("Station glass",(.035,.12,.16),.25,.18)
-GRASS=mat("Landscape",(.055,.13,.045),0,.95)
-METAL=mat("Obstacle steel",(.12,.15,.18),.75,.28)
-DARK=mat("Tyre rubber",(.012,.014,.016),0,.92)
+# Material datablocks are initialized only after factory settings are loaded.
+ASPHALT=CONCRETE=YELLOW=WHITE=RED=GLASS=GRASS=METAL=DARK=None
+
+def setup_materials():
+    global ASPHALT, CONCRETE, YELLOW, WHITE, RED, GLASS, GRASS, METAL, DARK
+    ASPHALT=mat("Road | textured charcoal",(.045,.05,.055),0,.88)
+    CONCRETE=mat("Concrete",(.28,.30,.31),0,.82)
+    YELLOW=mat("Safety yellow",(.95,.55,.025),.1,.45)
+    WHITE=mat("Road marking",(.88,.88,.82),0,.5)
+    RED=mat("Station red",(.72,.025,.018),.15,.35)
+    GLASS=mat("Station glass",(.035,.12,.16),.25,.18)
+    GRASS=mat("Landscape",(.055,.13,.045),0,.95)
+    METAL=mat("Obstacle steel",(.12,.15,.18),.75,.28)
+    DARK=mat("Tyre rubber",(.012,.014,.016),0,.92)
 
 def cube(name, loc, scale, material, bevel=0):
     bpy.ops.mesh.primitive_cube_add(size=1, location=loc)
@@ -206,6 +211,7 @@ def main():
     if missing: raise FileNotFoundError("Required audited vehicle file(s) missing: "+", ".join(missing))
     SCENE_DIR.mkdir(exist_ok=True); OUTPUT.mkdir(exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    setup_materials()
     scene=bpy.context.scene
     # Blender 4.x commonly exposes BLENDER_EEVEE_NEXT; Blender 5.3 in this
     # environment exposes BLENDER_EEVEE. Select an engine supported at runtime.

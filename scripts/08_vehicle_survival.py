@@ -157,7 +157,7 @@ def apply_pbr_maps(material, folder, prefix, repeat=18):
     texcoord=nodes.new("ShaderNodeTexCoord")
     mapping=nodes.new("ShaderNodeMapping")
     mapping.inputs["Scale"].default_value=(repeat,repeat,repeat)
-    links.new(texcoord.outputs["UV"],mapping.inputs["Vector"])
+    links.new(texcoord.outputs["Generated"],mapping.inputs["Vector"])
     def image_node(path, label, color_space):
         if not path.exists(): return None
         node=nodes.new("ShaderNodeTexImage")

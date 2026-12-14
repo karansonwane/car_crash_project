@@ -171,3 +171,20 @@ python run.py survival-preview
 ```
 
 This is still an Eevee environment/animation prototype. Vehicle travel is keyframed and rigid-body collision geometry is provided for selected course objects; this does not implement BeamNG's soft-body vehicle solver, full suspension simulation, or mesh deformation. Do not treat the scene as a finished BeamNG-equivalent simulation.
+
+
+### Survival course layout and petrol station update
+
+The survival build automatically downloads the CC0 Petrol Station and Forecourt Shop starter GLB from 3DAssets.dev into `assets/models/petrol_station_cc0.glb` before Blender starts. The full modular pack includes a canopy, dispensers, islands, shop facade, signage, wash/air equipment and forecourt props. Its source pack is 54 models / 8.1 MB total and CC0 1.0 Universal.
+
+The imported station is positioned to the **left side of the road**, with a separate access driveway connecting the forecourt to the route. The road builder no longer creates continuous roadside metal guardrails or drainage strips; it uses open paved shoulders, edge markings and natural grass/gravel verges. The railway rails are perpendicular to the road and the locomotive is animated across the crossing from one side to the other.
+
+Use:
+
+```powershell
+git pull origin upgrade/beamng-style-v1
+python run.py survival-build
+python run.py survival-preview
+```
+
+The station download is automatic on `survival-build`; no manual browser download is required. Existing crash and color-pool scene files remain separate and are not overwritten.

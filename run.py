@@ -45,6 +45,23 @@ def run(cmd):
         sys.exit(result.returncode)
 
 
+
+def open_blend(blender, scene):
+    """Launch a .blend file in a detached GUI process on Windows and desktop OSes."""
+    if not scene.is_file():
+        sys.exit("Scene file not found: " + str(scene))
+    flags = 0
+    if os.name == "nt":
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    try:
+        process = subprocess.Popen([blender, str(scene)], cwd=str(ROOT), creationflags=flags)
+    except OSError as exc:
+        sys.exit("Could not launch Blender GUI: " + str(exc))
+    print("Blender GUI launch requested.")
+    print("Scene:", scene)
+    print("Process ID:", process.pid, flush=True)
+
+
 def build_crash(blender):
     run([blender, "-b", "--python", "scripts/02_build_scene.py"])
     scene = ROOT / "scene" / "crash.blend"
@@ -124,7 +141,7 @@ def main():
         build_crash(find_blender())
         run([find_blender(), "-b", str(scene), "-a"])
     elif cmd == "open":
-        subprocess.Popen([find_blender(), str(scene)])
+        open_blend(find_blender(), scene)
     elif cmd == "vehicle-audit":
         run([find_blender(), "-b", "--python", "scripts/07_vehicle_asset_audit.py"])
     elif cmd == "survival-build":
@@ -133,11 +150,11 @@ def main():
     elif cmd == "survival-preview":
         if not survival_scene.exists():
             sys.exit("Build first: python run.py survival-build")
-        run([find_blender(), "-b", str(survival_scene), "--python-expr", "import bpy; s=bpy.context.scene; s.frame_set(1); s.render.resolution_percentage=60; s.render.filepath=r\"" + str(ROOT / "output" / "survival_preview") + "\"; bpy.ops.render.render(write_still=True)"])
+        run([find_blender(), "-b", str(survival_scene), "--python-expr", "import bpy; s=bpy.context.scene; s.frame_set(1); s.render.image_settings.file_format=\"PNG\"; s.render.resolution_percentage=60; s.render.filepath=r\"" + str(ROOT / "output" / "survival_preview") + "\"; bpy.ops.render.render(write_still=True)"])
     elif cmd == "survival-open":
         if not survival_scene.exists():
             sys.exit("Build first: python run.py survival-build")
-        subprocess.Popen([find_blender(), str(survival_scene)])
+        open_blend(find_blender(), survival_scene)
     elif cmd == "survival-render":
         if not survival_scene.exists():
             sys.exit("Build first: python run.py survival-build")
@@ -145,7 +162,7 @@ def main():
     elif cmd == "pool-build":
         run([find_blender(), "-b", "--python", "scripts/05_color_pool_scene.py"])
     elif cmd == "pool-open":
-        subprocess.Popen([find_blender(), str(pool_scene)])
+        open_blend(find_blender(), pool_scene)
     elif cmd == "pool-render":
         if not pool_scene.exists():
             sys.exit("Build first: python run.py pool-build")

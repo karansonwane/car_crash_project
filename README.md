@@ -197,7 +197,7 @@ The latest survival-scene update adds:
 - roadside warning boards, slalom cones, reflective impact barrels, bridge edge reflectors, luminous rail signals and a chequered finish marking;
 - restrained keyframed body reactions at the speed breaker, rough section, jump and landing to make the challenge easier to read on camera;
 - detached Blender GUI launching with a process ID printed by the runner;
-- a dedicated H.264 / MPEG-4 MP4 animation output at 1920 × 1080 and 30 FPS, while the single-frame preview remains PNG.
+- a Blender-compatible 1920 × 1080 PNG frame sequence at 30 FPS; `survival-render` automatically encodes an H.264 MP4 if the FFmpeg executable is installed, otherwise it keeps the PNG frames.
 
 Run the updated pipeline in PowerShell:
 
@@ -215,4 +215,4 @@ After checking the preview, render the animation with:
 python run.py survival-render
 ```
 
-The final video is written to `output/vehicle_survival_challenge.mp4`. The scene remains a cinematic prototype: obstacle-response motion is keyframed and the rigid-body world does not turn imported vehicles into a BeamNG-style soft-body / suspension simulation. The existing crash and color-pool scenes are preserved.
+When FFmpeg is installed, the final video is written to `output/vehicle_survival_challenge.mp4`; without it, Blender still produces `output/vehicle_survival_challenge_####.png` frames. The scene remains a cinematic prototype: obstacle-response motion is keyframed and the rigid-body world does not turn imported vehicles into a BeamNG-style soft-body / suspension simulation. The existing crash and color-pool scenes are preserved.

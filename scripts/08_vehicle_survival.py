@@ -510,7 +510,8 @@ def make_lights_camera():
     rim.rotation_euler=(math.radians(12),0,math.radians(155))
 
     shots=[
-        ("01 | Petrol station opening",1,(34,-112,25),(0,-55,1.8),38),
+        # Frame the station and forecourt; avoid cropping the pump off the left edge.
+        ("01 | Petrol station opening",1,(8,-121,24),(-25,-57,2.0),55),
         ("02 | Vehicle departure",90,(-24,-42,9),(0,-5,1.2),48),
         ("03 | Slalom and rough road",220,(22,20,8),(0,35,1.0),52),
         ("04 | Jump and bridge",350,(-20,72,9),(0,88,1.0),45),
@@ -529,6 +530,55 @@ def make_lights_camera():
             scene.camera=cam
 
 
+def setup_render_quality(scene):
+    """Use the same physically based Cycles pipeline as the original crash scene."""
+    scene.render.engine="CYCLES"
+    cycles=scene.cycles
+    cycles.samples=64
+    cycles.use_adaptive_sampling=True
+    cycles.adaptive_threshold=0.025
+    cycles.use_denoising=True
+    try:
+        cycles.denoiser="OPENIMAGEDENOISE"
+    except Exception:
+        pass
+    cycles.max_bounces=8
+    cycles.diffuse_bounces=3
+    cycles.glossy_bounces=4
+    cycles.transmission_bounces=6
+    scene.render.use_motion_blur=True
+    scene.render.motion_blur_shutter=0.35
+    scene.render.resolution_x=1920
+    scene.render.resolution_y=1080
+    scene.render.resolution_percentage=100
+    scene.view_settings.view_transform="AgX"
+    try:
+        scene.view_settings.look="AgX - Medium High Contrast"
+    except Exception:
+        pass
+    scene.view_settings.exposure=0.0
+    # Prefer the user's RTX/NVIDIA device when available; CPU remains a safe fallback.
+    cycles.device="CPU"
+    try:
+        prefs=bpy.context.preferences.addons["cycles"].preferences
+        for device_type in ("OPTIX","CUDA"):
+            try:
+                prefs.compute_device_type=device_type
+                prefs.get_devices()
+                devices=list(prefs.devices)
+                if any(device.type==device_type for device in devices):
+                    for device in devices:
+                        device.use=(device.type==device_type)
+                    cycles.device="GPU"
+                    log("Cycles GPU rendering enabled:",device_type)
+                    break
+            except Exception as exc:
+                log("GPU backend unavailable:",device_type,str(exc))
+    except Exception as exc:
+        log("GPU discovery skipped; using CPU:",str(exc))
+    log("Render quality: Cycles, 64 samples, denoising, AgX")
+
+
 def main():
     if not REPORT.exists(): raise FileNotFoundError("Run python run.py vehicle-audit first.")
     audit=json.loads(REPORT.read_text(encoding="utf-8"))
@@ -539,27 +589,12 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     setup_materials()
     scene=bpy.context.scene
-    # Blender 4.x commonly exposes BLENDER_EEVEE_NEXT; Blender 5.3 in this
-    # environment exposes BLENDER_EEVEE. Select an engine supported at runtime.
-    engines={item.identifier for item in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items}
-    if "BLENDER_EEVEE_NEXT" in engines:
-        scene.render.engine="BLENDER_EEVEE_NEXT"
-    elif "BLENDER_EEVEE" in engines:
-        scene.render.engine="BLENDER_EEVEE"
-    else:
-        raise RuntimeError("No supported Eevee render engine found. Available: "+", ".join(sorted(engines)))
     scene.frame_start=1; scene.frame_end=END; scene.render.fps=FPS
-    scene.render.resolution_x=1920; scene.render.resolution_y=1080; scene.render.resolution_percentage=100
-    scene.render.image_settings.file_format="PNG"; scene.render.image_settings.color_mode="RGB"; scene.render.filepath=str(OUTPUT/"vehicle_survival_challenge_")
-    scene.render.film_transparent=False
-    scene.view_settings.view_transform="AgX"
-    scene.view_settings.look="AgX - Medium High Contrast"
-    scene.view_settings.exposure=0.25
-    scene.render.use_motion_blur=True
+    scene.render.image_settings.file_format="PNG"
     scene.render.image_settings.color_mode="RGB"
-    scene.render.resolution_percentage=100
-    if hasattr(scene,"eevee") and hasattr(scene.eevee,"taa_render_samples"):
-        scene.eevee.taa_render_samples=64
+    scene.render.filepath=str(OUTPUT/"vehicle_survival_challenge_")
+    scene.render.film_transparent=False
+    setup_render_quality(scene)
     make_station(); make_road(); make_levels(); make_course_dressing(); build_real_environment()
     roots=[]
     # Queue vehicles at the forecourt exit; they depart in sequence toward the challenge.

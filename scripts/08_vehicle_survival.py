@@ -582,7 +582,9 @@ def main():
     scene.frame_set(1)
     scene["project"]="Ultimate Vehicle Survival Challenge"
     scene["vehicle_count"]=len(roots)
-    scene["physics_scope"]="Rigid-body collision surfaces and obstacle props; vehicle travel and suspension-style reactions are cinematic keyframes, not a physical vehicle solver."\n    scene["camera_editing"]="Seven timeline camera cuts: station, departure, slalom, jump, rail crossing and finish."\n    scene["render_output"]="H.264 MP4 at 1920x1080, 30 FPS."
+    scene["physics_scope"]="Rigid-body collision surfaces and obstacle props; vehicle travel and suspension-style reactions are cinematic keyframes, not a physical vehicle solver."
+    scene["camera_editing"]="Seven timeline camera cuts: station, departure, slalom, jump, rail crossing and finish."
+    scene["render_output"]="H.264 MP4 at 1920x1080, 30 FPS."
     scene["preserved_scenes"]="crash.blend, color_pool.blend"
     # Set camera and output quality to a GPU-friendly preview profile.
     scene.render.filepath=str(OUTPUT/"vehicle_survival_challenge")

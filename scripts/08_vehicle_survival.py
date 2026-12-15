@@ -125,10 +125,13 @@ def animate_vehicle(root, start, finish, start_frame, end_frame):
     for course_y,lift in reactions:
         frame=start_frame+int((course_y-start)/travel*duration)
         if start_frame < frame < end_frame:
+            root.location.y=start+(frame-start_frame)/duration*travel
             root.location.z=base_z+lift
             root.keyframe_insert(data_path="location",frame=frame)
+            settle=min(frame+7,end_frame)
+            root.location.y=start+(settle-start_frame)/duration*travel
             root.location.z=base_z
-            root.keyframe_insert(data_path="location",frame=min(frame+7,end_frame))
+            root.keyframe_insert(data_path="location",frame=settle)
     root["motion"]="cinematic keyframed route with visual bump/jump response; not physical suspension"
 
 
@@ -582,7 +585,7 @@ def main():
     scene["physics_scope"]="Rigid-body collision surfaces and obstacle props; vehicle travel and suspension-style reactions are cinematic keyframes, not a physical vehicle solver."\n    scene["camera_editing"]="Seven timeline camera cuts: station, departure, slalom, jump, rail crossing and finish."\n    scene["render_output"]="H.264 MP4 at 1920x1080, 30 FPS."
     scene["preserved_scenes"]="crash.blend, color_pool.blend"
     # Set camera and output quality to a GPU-friendly preview profile.
-    scene.render.filepath=str(OUTPUT/"survival_")
+    scene.render.filepath=str(OUTPUT/"vehicle_survival_challenge")
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT))
     log("Saved separate survival scene:",OUT)
     log("Vehicles:",len(roots),"| frames:",END,"| fps:",FPS)

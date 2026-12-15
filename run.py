@@ -164,7 +164,22 @@ def main():
     elif cmd == "survival-render":
         if not survival_scene.exists():
             sys.exit("Build first: python run.py survival-build")
+        OUTPUT.mkdir(exist_ok=True)
+        sequence = OUTPUT / "vehicle_survival_challenge_"
         run([find_blender(), "-b", str(survival_scene), "-a"])
+        ffmpeg = shutil.which("ffmpeg")
+        if ffmpeg:
+            mp4 = OUTPUT / "vehicle_survival_challenge.mp4"
+            pattern = str(sequence) + "%04d.png"
+            command = [ffmpeg, "-y", "-framerate", "30", "-i", pattern,
+                       "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+                       "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(mp4)]
+            run(command)
+            print("MP4 saved:", mp4)
+        else:
+            print("FFmpeg was not found. Blender rendered the PNG image sequence:")
+            print(str(sequence) + "####.png")
+            print("Install FFmpeg and rerun the conversion, or keep the PNG frames.")
     elif cmd == "pool-build":
         run([find_blender(), "-b", "--python", "scripts/05_color_pool_scene.py"])
     elif cmd == "pool-open":

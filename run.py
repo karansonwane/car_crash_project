@@ -15,7 +15,7 @@
   python run.py survival-open         open survival scene in Blender
   python run.py survival-render       render survival animation
 """
-import glob, json, os, shutil, subprocess, sys, urllib.request
+import ast, glob, json, os, shutil, subprocess, sys, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -101,6 +101,12 @@ def validate():
     missing = [p for p in required if not (ROOT / p).is_file()]
     if missing:
         sys.exit("Missing project files: " + ", ".join(missing))
+    syntax_targets = ["run.py", "scripts/08_vehicle_survival.py"]
+    for relative in syntax_targets:
+        try:
+            ast.parse((ROOT / relative).read_text(encoding="utf-8"), filename=relative)
+        except SyntaxError as exc:
+            sys.exit("Python syntax error in " + relative + ", line " + str(exc.lineno) + ": " + exc.msg)
     car = ROOT / cfg.get("car_file", "")
     if not car.is_file():
         sys.exit(f"Configured vehicle model not found: {car}")

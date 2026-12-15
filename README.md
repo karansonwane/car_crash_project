@@ -193,7 +193,7 @@ The station download is automatic on `survival-build`; no manual browser downloa
 ## Survival cinematic quality pass
 
 The latest survival-scene update adds:
-- seven timeline camera cuts covering the station departure, slalom/rough road, jump/bridge, railway crossing and finish;
+- six marked parking bays at the roadside petrol station, with all six vehicles staged there and departing one by one onto the main road;\n- seven timeline camera cuts covering the station departure, slalom/rough road, jump/bridge, railway crossing and finish;
 - roadside warning boards, slalom cones, reflective impact barrels, bridge edge reflectors, luminous rail signals and a chequered finish marking;
 - restrained keyframed body reactions at the speed breaker, rough section, jump and landing to make the challenge easier to read on camera;
 - detached Blender GUI launching with a process ID printed by the runner;

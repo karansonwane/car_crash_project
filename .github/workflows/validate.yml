@@ -1,0 +1,33 @@
+name: Validate project
+
+on:
+  push:
+    branches: ["main", "upgrade/**"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile Python scripts
+        run: python -m compileall -q run.py scripts
+      - name: Validate JSON and configured vehicle asset
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path(".")
+          config = json.loads((root / "config.json").read_text())
+          json.loads((root / "assets.json").read_text())
+          car = root / config["car_file"]
+          assert car.is_file(), f"Configured car model missing: {car}"
+          assert config["fps"] == 60, "Expected a 60 FPS output timeline"
+          assert config["render"]["width"] == 3840
+          assert config["render"]["height"] == 2160
+          print(f"Validated car={car}, render={config['render']['width']}x{config['render']['height']}@{config['fps']}fps")
+          PY

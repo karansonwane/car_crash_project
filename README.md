@@ -188,3 +188,31 @@ python run.py survival-preview
 ```
 
 The station download is automatic on `survival-build`; no manual browser download is required. Existing crash and color-pool scene files remain separate and are not overwritten.
+
+
+## Survival cinematic quality pass
+
+The latest survival-scene update adds:
+- seven timeline camera cuts covering the station departure, slalom/rough road, jump/bridge, railway crossing and finish;
+- roadside warning boards, slalom cones, reflective impact barrels, bridge edge reflectors, luminous rail signals and a chequered finish marking;
+- restrained keyframed body reactions at the speed breaker, rough section, jump and landing to make the challenge easier to read on camera;
+- detached Blender GUI launching with a process ID printed by the runner;
+- a dedicated H.264 / MPEG-4 MP4 animation output at 1920 × 1080 and 30 FPS, while the single-frame preview remains PNG.
+
+Run the updated pipeline in PowerShell:
+
+```powershell
+git pull origin upgrade/beamng-style-v1
+python run.py validate
+python run.py survival-build
+python run.py survival-preview
+python run.py survival-open
+```
+
+After checking the preview, render the animation with:
+
+```powershell
+python run.py survival-render
+```
+
+The final video is written to `output/vehicle_survival_challenge.mp4`. The scene remains a cinematic prototype: obstacle-response motion is keyframed and the rigid-body world does not turn imported vehicles into a BeamNG-style soft-body / suspension simulation. The existing crash and color-pool scenes are preserved.

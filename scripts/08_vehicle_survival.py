@@ -550,7 +550,7 @@ def main():
         raise RuntimeError("No supported Eevee render engine found. Available: "+", ".join(sorted(engines)))
     scene.frame_start=1; scene.frame_end=END; scene.render.fps=FPS
     scene.render.resolution_x=1920; scene.render.resolution_y=1080; scene.render.resolution_percentage=100
-    scene.render.image_settings.file_format="FFMPEG"; scene.render.ffmpeg.format="MPEG4"; scene.render.ffmpeg.codec="H264"; scene.render.filepath=str(OUTPUT/"vehicle_survival_challenge")
+    scene.render.image_settings.file_format="PNG"; scene.render.image_settings.color_mode="RGB"; scene.render.filepath=str(OUTPUT/"vehicle_survival_challenge_")
     scene.render.film_transparent=False
     scene.view_settings.view_transform="AgX"
     scene.view_settings.look="AgX - Medium High Contrast"
@@ -558,8 +558,6 @@ def main():
     scene.render.use_motion_blur=True
     scene.render.image_settings.color_mode="RGB"
     scene.render.resolution_percentage=100
-    scene.render.ffmpeg.constant_rate_factor="HIGH"
-    scene.render.ffmpeg.gopsize=12
     if hasattr(scene,"eevee") and hasattr(scene.eevee,"taa_render_samples"):
         scene.eevee.taa_render_samples=64
     make_station(); make_road(); make_levels(); make_course_dressing(); build_real_environment()
@@ -601,10 +599,10 @@ def main():
     scene["vehicle_count"]=len(roots)
     scene["physics_scope"]="Rigid-body collision surfaces and obstacle props; vehicle travel and suspension-style reactions are cinematic keyframes, not a physical vehicle solver."
     scene["camera_editing"]="Seven timeline camera cuts: station, departure, slalom, jump, rail crossing and finish."
-    scene["render_output"]="H.264 MP4 at 1920x1080, 30 FPS."
+    scene["render_output"]="1920x1080 PNG image sequence at 30 FPS; run.py converts to H.264 MP4 when FFmpeg is installed."
     scene["preserved_scenes"]="crash.blend, color_pool.blend"
     # Set camera and output quality to a GPU-friendly preview profile.
-    scene.render.filepath=str(OUTPUT/"vehicle_survival_challenge")
+    scene.render.filepath=str(OUTPUT/"vehicle_survival_challenge_")
     bpy.ops.wm.save_as_mainfile(filepath=str(OUT))
     log("Saved separate survival scene:",OUT)
     log("Vehicles:",len(roots),"| frames:",END,"| fps:",FPS)

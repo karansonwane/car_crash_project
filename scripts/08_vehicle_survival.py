@@ -115,6 +115,7 @@ def animate_vehicle(root, start, finish, start_frame, end_frame, start_x=-24.5):
     base_z=float(root.location.z)
     root.location.x=start_x
     root.location.y=start
+    root.keyframe_insert(data_path="location",frame=1)
     root.keyframe_insert(data_path="location",frame=start_frame)
     root.location.x=0
     root.location.y=finish

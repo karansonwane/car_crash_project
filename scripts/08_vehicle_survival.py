@@ -110,13 +110,19 @@ def import_vehicle(path, index, y):
     log("Imported",path.name,"mesh parts",len(meshes),"dimensions",tuple(round(v,2) for v in dims))
     return root, imported
 
-def animate_vehicle(root, start, finish, start_frame, end_frame):
+def animate_vehicle(root, start, finish, start_frame, end_frame, start_x=-24.5):
     """Animate the route with restrained visual bump/jump reactions, not a physics solver."""
     base_z=float(root.location.z)
+    root.location.x=start_x
     root.location.y=start
     root.keyframe_insert(data_path="location",frame=start_frame)
+    root.location.x=0
     root.location.y=finish
     root.keyframe_insert(data_path="location",frame=end_frame)
+    merge_frame=min(start_frame+36,end_frame)
+    root.location.x=0
+    root.location.y=start+(merge_frame-start_frame)/(end_frame-start_frame)*(finish-start)
+    root.keyframe_insert(data_path="location",frame=merge_frame)
     root.rotation_euler.z=0
     root.keyframe_insert(data_path="rotation_euler",frame=start_frame)
     travel=max(0.001,finish-start)
@@ -125,10 +131,12 @@ def animate_vehicle(root, start, finish, start_frame, end_frame):
     for course_y,lift in reactions:
         frame=start_frame+int((course_y-start)/travel*duration)
         if start_frame < frame < end_frame:
+            root.location.x=0
             root.location.y=start+(frame-start_frame)/duration*travel
             root.location.z=base_z+lift
             root.keyframe_insert(data_path="location",frame=frame)
             settle=min(frame+7,end_frame)
+            root.location.x=0
             root.location.y=start+(settle-start_frame)/duration*travel
             root.location.z=base_z
             root.keyframe_insert(data_path="location",frame=settle)
@@ -379,6 +387,14 @@ def make_station():
     root.location=(-37.0,-58.0,(hi.z-lo.z)*.5+.03)
     root["asset_source"]="3DAssets.dev Petrol Station and Forecourt Shop"
     root["license"]="CC0 1.0 Universal"
+    # Broad forecourt and six marked staging bays keep every vehicle at the station,
+    # not parked in the live road lane.
+    cube("Petrol station forecourt apron",(-30.0,-58.0,-.16),(28.0,58.0,.28),CONCRETE,.08)
+    for i in range(len(VEHICLES)):
+        bay_y=-40.0-i*8.2
+        for side in (-1,1):
+            cube("Vehicle staging bay divider",(-24.5+side*2.9,bay_y,.012),(.075,6.4,.025),WHITE)
+        cube("Vehicle staging bay stop line",(-24.5,bay_y-2.9,.014),(5.8,.075,.025),YELLOW)
     # Dedicated paved access spur from the forecourt to the road shoulder.
     cube("Petrol station access driveway",(-18.0,-58.0,-.12),(20.0,13.0,.24),CONCRETE,.08)
     cube("Station driveway road edge marking",(-9.25,-58.0,.015),(.14,12.0,.03),WHITE)
@@ -552,7 +568,7 @@ def main():
         root,objs=import_vehicle(CARS/name,i+1,-40-i*8.2)
         roots.append(root)
         start=1+i*75; finish=start+300
-        animate_vehicle(root,-40-i*8.2,145,start,finish)
+        animate_vehicle(root,-40-i*8.2,145,start,finish,start_x=-24.5)
     # Train is a moving rail-crossing hazard, not a road entrant.
     train=CARS/"steam-locomotive.glb"
     if train.exists():
@@ -577,7 +593,7 @@ def main():
     bpy.ops.rigidbody.world_add()
     rw=scene.rigidbody_world; rw.substeps_per_frame=8; rw.solver_iterations=20
     for o in list(scene.objects):
-        if o.type=="MESH" and (o.name.startswith(("Continuous asphalt","Speed breaker","Rough terrain","Survival jump","Narrow bridge","Rail track","Rail sleeper","Guardrail","Bridge steel"))):
+        if o.type=="MESH" and (o.name.startswith(("Continuous asphalt","Speed breaker","Rough terrain","Survival jump","Narrow bridge","Rail track","Rail sleeper","Bridge steel","Slalom safety cone","Cone rubber base","Impact safety barrel","Bridge edge reflector"))):
             rigid(o,"PASSIVE")
     scene.frame_set(1)
     scene["project"]="Ultimate Vehicle Survival Challenge"

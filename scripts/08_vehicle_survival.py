@@ -111,12 +111,25 @@ def import_vehicle(path, index, y):
     return root, imported
 
 def animate_vehicle(root, start, finish, start_frame, end_frame):
-    root.location.y=start; root.keyframe_insert(data_path="location",frame=start_frame)
-    root.location.y=finish; root.keyframe_insert(data_path="location",frame=end_frame)
-    root.rotation_euler.z=0; root.keyframe_insert(data_path="rotation_euler",frame=start_frame)
-    # Blender 5.x uses layered/slotted Actions; avoid legacy action.fcurves access.
-    # Blender's default keyframe interpolation is Bezier, which is suitable here.
-    root["motion"]="cinematic keyframed path; obstacle collisions are scene rigid bodies"
+    """Animate the route with restrained visual bump/jump reactions, not a physics solver."""
+    base_z=float(root.location.z)
+    root.location.y=start
+    root.keyframe_insert(data_path="location",frame=start_frame)
+    root.location.y=finish
+    root.keyframe_insert(data_path="location",frame=end_frame)
+    root.rotation_euler.z=0
+    root.keyframe_insert(data_path="rotation_euler",frame=start_frame)
+    travel=max(0.001,finish-start)
+    duration=end_frame-start_frame
+    reactions=[(-3.0,.18),(15.0,.11),(32.0,-.13),(68.0,.78),(78.0,.42),(88.0,-.08)]
+    for course_y,lift in reactions:
+        frame=start_frame+int((course_y-start)/travel*duration)
+        if start_frame < frame < end_frame:
+            root.location.z=base_z+lift
+            root.keyframe_insert(data_path="location",frame=frame)
+            root.location.z=base_z
+            root.keyframe_insert(data_path="location",frame=min(frame+7,end_frame))
+    root["motion"]="cinematic keyframed route with visual bump/jump response; not physical suspension"
 
 
 def procedural_mat(name, color_a, color_b, scale, roughness=0.9, bump_strength=0.22):
@@ -422,31 +435,79 @@ def make_levels():
     for x in (-8,8): cube("Finish arch pillar",(x,139,4),(.7,.7,8),YELLOW,.1)
     cube("Finish arch beam",(0,139,7.8),(17,.8,.8),RED,.12)
 
+def make_course_dressing():
+    """Add readable roadside challenge props without placing barriers along the road."""
+    for i,y in enumerate((7,13,19,25,31,37)):
+        x=(-1 if i%2==0 else 1)*4.8
+        bpy.ops.mesh.primitive_cone_add(vertices=24,radius1=.42,radius2=.055,depth=1.15,location=(x,y,.58))
+        cone=bpy.context.object; cone.name="Slalom safety cone %02d"%(i+1)
+        cone.data.materials.append(YELLOW)
+        cylinder("Cone reflective band",(x,y,.48),.30,.10,WHITE)
+        cylinder("Cone rubber base",(x,y,.08),.48,.16,DARK)
+    for side,y,label in ((-1,-10,"SPEED BREAKER"),(1,43,"ROUGH ROAD"),(-1,63,"JUMP"),(1,112,"RAIL CROSSING")):
+        cylinder("Challenge sign post",(side*11.2,y,1.65),.09,3.3,METAL)
+        board=cube("Reflective challenge warning board",(side*11.2,y,3.0),(2.5,.22,1.05),YELLOW,.10)
+        board["challenge_marker"]=label
+        for z in (2.72,3.0,3.28):
+            cube("Warning board reflective stripe",(side*11.2,y-.125,z),(1.9,.025,.045),WHITE,.01)
+    for i,y in enumerate((47,52,57)):
+        for side in (-1,1):
+            x=side*(5.9 if i%2==0 else 7.0)
+            cylinder("Impact safety barrel",(x,y,.72),.48,1.42,RED)
+            for z in (.38,1.02):
+                cylinder("Barrel reflective ring",(x,y,z),.495,.12,WHITE)
+    for side in (-1,1):
+        for y in range(96,112,3):
+            cube("Bridge edge reflector",(side*4.42,y,.62),(.12,.35,.5),YELLOW,.035)
+    signal_mat=mat("Rail signal | luminous red",(.8,.012,.008),.1,.25,2.5)
+    for side in (-1,1):
+        cylinder("Rail signal red lens",(side*8,118.55,4.3),.25,.22,signal_mat,(math.pi/2,0,0))
+    for i in range(12):
+        x=-8.25+i*1.5
+        cube("Finish line white tile",(x,135,.018),(.72,.65,.035),WHITE)
+        cube("Finish line dark tile",(x+.72,135,.019),(.72,.65,.036),DARK)
+
+
 def make_lights_camera():
-    world=bpy.context.scene.world or bpy.data.worlds.new("Survival World")
-    bpy.context.scene.world=world; world.use_nodes=True
-    world.node_tree.nodes["Background"].inputs[0].default_value=(.22,.28,.38,1)
-    world.node_tree.nodes["Background"].inputs[1].default_value=.45
+    scene=bpy.context.scene
+    world=scene.world or bpy.data.worlds.new("Survival World")
+    scene.world=world
+    world.use_nodes=True
+    background=world.node_tree.nodes.get("Background")
+    if background:
+        background.inputs[1].default_value=.5
+
     bpy.ops.object.light_add(type="SUN", location=(-35,-25,48))
-    sun=bpy.context.object; sun.name="Natural late-afternoon sun"; sun.data.energy=2.2
-    sun.data.angle=math.radians(8)
+    sun=bpy.context.object; sun.name="Natural late-afternoon sun"
+    sun.data.energy=2.2; sun.data.angle=math.radians(8)
     sun.rotation_euler=(math.radians(28),math.radians(-24),math.radians(-32))
     bpy.ops.object.light_add(type="AREA", location=(-8,-54,18))
-    area=bpy.context.object; area.name="Petrol canopy fill"; area.data.energy=2600
-    area.data.shape="DISK"; area.data.size=16
-    area.rotation_euler=(0,0,0)
+    canopy=bpy.context.object; canopy.name="Petrol canopy fill"
+    canopy.data.energy=2600; canopy.data.shape="DISK"; canopy.data.size=16
     bpy.ops.object.light_add(type="AREA", location=(12,-20,25))
-    rim=bpy.context.object; rim.name="Roadside cinematic fill"; rim.data.energy=1800
-    rim.data.shape="DISK"; rim.data.size=22
+    rim=bpy.context.object; rim.name="Roadside cinematic fill"
+    rim.data.energy=1800; rim.data.shape="DISK"; rim.data.size=22
     rim.rotation_euler=(math.radians(12),0,math.radians(155))
-    # Opening composition: show the petrol station exit and the six-vehicle queue.
-    # Keep the camera low enough for the vehicles to read clearly, rather than
-    # looking down the entire empty road from a distant aerial position.
-    bpy.ops.object.camera_add(location=(34,-112,25))
-    cam=bpy.context.object; cam.name="Survival opening camera"
-    target=Vector((0,-55,1.8)); direction=target-cam.location
-    cam.rotation_euler=direction.to_track_quat("-Z","Y").to_euler()
-    cam.data.lens=38; cam.data.clip_end=1000; bpy.context.scene.camera=cam
+
+    shots=[
+        ("01 | Petrol station opening",1,(34,-112,25),(0,-55,1.8),38),
+        ("02 | Vehicle departure",90,(-24,-42,9),(0,-5,1.2),48),
+        ("03 | Slalom and rough road",220,(22,20,8),(0,35,1.0),52),
+        ("04 | Jump and bridge",350,(-20,72,9),(0,88,1.0),45),
+        ("05 | Railway crossing",440,(29,108,10),(0,119,1.7),55),
+        ("06 | Final challenge",610,(-25,128,12),(0,140,2.5),42),
+        ("07 | Finish line",690,(18,150,9),(0,139,2.5),50),
+    ]
+    for name,frame,location,target,lens in shots:
+        bpy.ops.object.camera_add(location=location)
+        cam=bpy.context.object; cam.name="Camera | "+name
+        cam.rotation_euler=(Vector(target)-cam.location).to_track_quat("-Z","Y").to_euler()
+        cam.data.lens=lens; cam.data.clip_start=.1; cam.data.clip_end=1200
+        marker=scene.timeline_markers.new(name,frame=frame)
+        marker.camera=cam
+        if frame==1:
+            scene.camera=cam
+
 
 def main():
     if not REPORT.exists(): raise FileNotFoundError("Run python run.py vehicle-audit first.")
@@ -469,7 +530,7 @@ def main():
         raise RuntimeError("No supported Eevee render engine found. Available: "+", ".join(sorted(engines)))
     scene.frame_start=1; scene.frame_end=END; scene.render.fps=FPS
     scene.render.resolution_x=1920; scene.render.resolution_y=1080; scene.render.resolution_percentage=100
-    scene.render.image_settings.file_format="PNG"; scene.render.filepath=str(OUTPUT/"survival_")
+    scene.render.image_settings.file_format="FFMPEG"; scene.render.ffmpeg.format="MPEG4"; scene.render.ffmpeg.codec="H264"; scene.render.filepath=str(OUTPUT/"vehicle_survival_challenge")
     scene.render.film_transparent=False
     scene.view_settings.view_transform="AgX"
     scene.view_settings.look="AgX - Medium High Contrast"
@@ -477,9 +538,11 @@ def main():
     scene.render.use_motion_blur=True
     scene.render.image_settings.color_mode="RGBA"
     scene.render.resolution_percentage=100
+    scene.render.ffmpeg.constant_rate_factor="HIGH"
+    scene.render.ffmpeg.gopsize=12
     if hasattr(scene,"eevee") and hasattr(scene.eevee,"taa_render_samples"):
         scene.eevee.taa_render_samples=64
-    make_station(); make_road(); make_levels(); build_real_environment()
+    make_station(); make_road(); make_levels(); make_course_dressing(); build_real_environment()
     roots=[]
     # Queue vehicles at the forecourt exit; they depart in sequence toward the challenge.
     for i,name in enumerate(VEHICLES):
@@ -516,7 +579,7 @@ def main():
     scene.frame_set(1)
     scene["project"]="Ultimate Vehicle Survival Challenge"
     scene["vehicle_count"]=len(roots)
-    scene["physics_scope"]="Rigid-body collision surfaces and obstacles; vehicle travel is cinematic keyframed motion."
+    scene["physics_scope"]="Rigid-body collision surfaces and obstacle props; vehicle travel and suspension-style reactions are cinematic keyframes, not a physical vehicle solver."\n    scene["camera_editing"]="Seven timeline camera cuts: station, departure, slalom, jump, rail crossing and finish."\n    scene["render_output"]="H.264 MP4 at 1920x1080, 30 FPS."
     scene["preserved_scenes"]="crash.blend, color_pool.blend"
     # Set camera and output quality to a GPU-friendly preview profile.
     scene.render.filepath=str(OUTPUT/"survival_")

@@ -556,7 +556,7 @@ def main():
     scene.view_settings.look="AgX - Medium High Contrast"
     scene.view_settings.exposure=0.25
     scene.render.use_motion_blur=True
-    scene.render.image_settings.color_mode="RGBA"
+    scene.render.image_settings.color_mode="RGB"
     scene.render.resolution_percentage=100
     scene.render.ffmpeg.constant_rate_factor="HIGH"
     scene.render.ffmpeg.gopsize=12

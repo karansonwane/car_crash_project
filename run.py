@@ -7,6 +7,7 @@
   python run.py render                poori video render (output/crash_*.mp4)
   python run.py all                   download -> build -> render
   python run.py open                  crash.blend Blender mein kholo
+  python run.py env-detail            detailed environment (river/bridge/terrain/trees/mountains)
   python run.py pool-build            scene/color_pool.blend banao
   python run.py pool-open             color_pool.blend Blender mein kholo
   python run.py pool-render           color pool video render
@@ -64,6 +65,11 @@ def main():
         run([sys.executable, "scripts/01_download_assets.py"])
         run([find_blender(), "-b", "--python", "scripts/02_build_scene.py"])
         run([find_blender(), "-b", str(scene), "-a"])
+    elif cmd == "env-detail":
+        if not scene.exists():
+            sys.exit("Pehle: python run.py build")
+        run([find_blender(), "-b", str(scene), "--python", "scripts/04_add_environment.py"])
+        run([find_blender(), "-b", str(scene), "--python", "scripts/06_detail_environment.py"])
     elif cmd == "open":
         subprocess.Popen([find_blender(), str(scene)])
     elif cmd == "pool-build":

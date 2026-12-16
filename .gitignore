@@ -2,3 +2,5 @@ scene/*.blend
 scene/*.blend1
 assets/models/tree_small_02/
 assets/models/pine_sapling_small/
+
+__pycache__/

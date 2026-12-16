@@ -11,6 +11,7 @@
   python run.py validate              validate project files and config without Blender
   python run.py vehicle-audit         inspect all vehicle models without changing assets
   python run.py survival-build        build separate vehicle survival scene
+  python run.py survival-look         apply BeamNG-style bright environment (trees, houses, sky, colours)
   python run.py survival-preview      render one low-cost preview frame
   python run.py survival-open         open survival scene in Blender
   python run.py survival-render       render survival animation
@@ -97,11 +98,11 @@ def validate():
     required = ["run.py", "config.json", "assets.json", "scripts/02_build_scene.py",
                 "scripts/03_preview.py", "scripts/05_color_pool_scene.py",
                 "scripts/06_quality_pipeline.py", "scripts/07_vehicle_asset_audit.py",
-                "scripts/08_vehicle_survival.py"]
+                "scripts/08_vehicle_survival.py", "scripts/09_beamng_look.py"]
     missing = [p for p in required if not (ROOT / p).is_file()]
     if missing:
         sys.exit("Missing project files: " + ", ".join(missing))
-    syntax_targets = ["run.py", "scripts/08_vehicle_survival.py"]
+    syntax_targets = ["run.py", "scripts/08_vehicle_survival.py", "scripts/09_beamng_look.py"]
     for relative in syntax_targets:
         try:
             ast.parse((ROOT / relative).read_text(encoding="utf-8"), filename=relative)
@@ -153,6 +154,11 @@ def main():
     elif cmd == "survival-build":
         download_survival_station()
         run([find_blender(), "-b", "--python", "scripts/08_vehicle_survival.py"])
+        run([find_blender(), "-b", str(survival_scene), "--python", "scripts/09_beamng_look.py"])
+    elif cmd == "survival-look":
+        if not survival_scene.exists():
+            sys.exit("Build first: python run.py survival-build")
+        run([find_blender(), "-b", str(survival_scene), "--python", "scripts/09_beamng_look.py"])
     elif cmd == "survival-preview":
         if not survival_scene.exists():
             sys.exit("Build first: python run.py survival-build")

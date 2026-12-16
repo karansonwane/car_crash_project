@@ -216,3 +216,10 @@ python run.py survival-render
 ```
 
 When FFmpeg is installed, the final video is written to `output/vehicle_survival_challenge.mp4`; without it, Blender still produces `output/vehicle_survival_challenge_####.png` frames. The scene remains a cinematic prototype: obstacle-response motion is keyframed and the rigid-body world does not turn imported vehicles into a BeamNG-style soft-body / suspension simulation. The existing crash and color-pool scenes are preserved.
+
+## BeamNG-style bright environment (survival scene)
+`python run.py survival-look` (ya `survival-build`, jo ise automatically chalata hai) -
+`scripts/09_beamng_look.py` bright sky/sun, light-grey asphalt, yellow centre dashes, saturated grass,
+procedural trees (scanned black-alpha trees ki jagah) aur road ke dono taraf houses/towers lagata hai.
+Tweaks: `CONFIG` dict (file ke top par) - `tree_count`, `building_count`, `sky_strength`, `sun_energy`, `exposure`.
+Vehicles, animation, cameras aur physics unchanged. Idempotent: dobara chalane par purana "BeamNG_Look" collection replace hota hai.

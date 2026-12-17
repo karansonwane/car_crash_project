@@ -93,3 +93,31 @@ scripts/03_preview.py           (preview stills)
 cars/  assets/  scene/  output/
 ```
 Polyhaven assets CC0 hain (free, commercial use OK). Car model ka license khud check karo.
+
+---
+## 4) BeamNG-style scene (`scripts/10_beamng_scene.py`)
+Ek still scene jo BeamNG.drive ke bright look jaisa hai: neeli SUV (`cars/` ke `.glb` model se), road pe orange
+crash-test dummy, peele/kaale speed bumps, safed + peeli road lines, hills, pine forest, arch bridge, samundar,
+rang-birange stands. Sab kuch code se banta hai; sirf HDRI / road-grass textures / grass-rock models `assets/` se
+use hote hain (pehle `python run.py download`; na ho to procedural fallback chalta hai).
+
+| Command | Kya hota hai |
+|---|---|
+| `python run.py beamng-build` | `scene/beamng_scene.blend` banta hai (render nahi) |
+| `python run.py beamng-quick` | 640x360 test render -> `output/preview/beamng_quick.png` |
+| `python run.py beamng-render` | final render (default 1920x1080, 128 samples) -> `output/beamng_scene.png` |
+| `python run.py beamng-open` | Blender mein kholo (camera, gadi, dummy khud move kar sakte ho) |
+
+Settings `config.json` mein optional `"beamng_scene"` key se badlo (defaults script ke upar `DEFAULTS` mein):
+```json
+"beamng_scene": {
+  "car_file": "rally-raid-pickup.glb",
+  "car_color": [0.9, 0.05, 0.05],
+  "car_yaw_deg": -50,
+  "dummy": true,
+  "trees_pine": 700,
+  "sun_azimuth_deg": 65,
+  "render": {"width": 1920, "height": 1080, "samples": 128}
+}
+```
+`output/beamng_scene_preview.png` 1280x720 / 64 samples ka sample render hai (Blender 5.0.1 + Cycles CPU).

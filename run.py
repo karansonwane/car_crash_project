@@ -11,6 +11,10 @@
   python run.py pool-build            scene/color_pool.blend banao
   python run.py pool-open             color_pool.blend Blender mein kholo
   python run.py pool-render           color pool video render
+  python run.py beamng-build          BeamNG-style scene -> scene/beamng_scene.blend
+  python run.py beamng-quick          chhota test render -> output/preview/beamng_quick.png
+  python run.py beamng-render         final still render -> output/beamng_scene.png
+  python run.py beamng-open           beamng_scene.blend Blender mein kholo
 """
 import glob, os, shutil, subprocess, sys
 from pathlib import Path
@@ -49,6 +53,7 @@ def main():
     cmd, rest = sys.argv[1], sys.argv[2:]
     scene = ROOT / "scene" / "crash.blend"
     pool_scene = ROOT / "scene" / "color_pool.blend"
+    beamng_scene = ROOT / "scene" / "beamng_scene.blend"
 
     if cmd == "download":
         run([sys.executable, "scripts/01_download_assets.py"])
@@ -81,6 +86,17 @@ def main():
             sys.exit("Pehle: python run.py pool-build")
         (ROOT / "output").mkdir(exist_ok=True)
         run([find_blender(), "-b", str(pool_scene), "-a"])
+    elif cmd == "beamng-build":
+        run([find_blender(), "-b", "--python", "scripts/10_beamng_scene.py"])
+    elif cmd == "beamng-quick":
+        run([find_blender(), "-b", "--python", "scripts/10_beamng_scene.py", "--", "quick"])
+    elif cmd == "beamng-render":
+        (ROOT / "output").mkdir(exist_ok=True)
+        run([find_blender(), "-b", "--python", "scripts/10_beamng_scene.py", "--", "render"])
+    elif cmd == "beamng-open":
+        if not beamng_scene.exists():
+            sys.exit("Pehle: python run.py beamng-build")
+        subprocess.Popen([find_blender(), str(beamng_scene)])
     else:
         print(__doc__)
 

@@ -121,3 +121,20 @@ Settings `config.json` mein optional `"beamng_scene"` key se badlo (defaults scr
 }
 ```
 `output/beamng_scene_preview.png` 1280x720 / 64 samples ka sample render hai (Blender 5.0.1 + Cycles CPU).
+
+## 5) BeamNG reference scene (`scripts/07_beamng_reference_scene.py`)
+Ek reference screenshot (neeli Toyota-style SUV, road par orange dummy, peele/kaale speed bumps, khula aasmaan,
+road ke peeche arch bridge, kinare par rang-birange stands) ki composition ko dobara banata hai. Gaadi `cars/` ke
+`.glb` se aati hai (default `soft-top-4x4.glb`, neeli paint). `10_beamng_scene.py` se alag file hai: output names
+alag hain (`beamng_reference.*`), isliye dono saath chal sakte hain.
+
+| Command | Kya hota hai |
+|---|---|
+| `python run.py ref-build` | `scene/beamng_reference.blend` banta hai |
+| `python run.py ref-quick` | 640x360 test -> `output/preview/beamng_reference_quick.png` |
+| `python run.py ref-render` | final still (default 1920x1080, 128 samples) -> `output/beamng_reference.png` |
+| `python run.py ref-open` | Blender mein kholo |
+
+Settings `config.json` ke optional `"beamng_scene"` block se (keys: `car_file`, `car_color`, `car_yaw_deg`, `dummy`,
+`pine_trees`, `leafy_trees`, `grass_tufts`, `rocks`, `sun_azimuth_deg`, `cam_loc`, `cam_target`, `render`...;
+defaults script ke upar `DEFAULTS` mein). `output/beamng_reference_preview.png` 1280x720 / 64 samples ka sample render hai.

@@ -15,6 +15,10 @@
   python run.py beamng-quick          chhota test render -> output/preview/beamng_quick.png
   python run.py beamng-render         final still render -> output/beamng_scene.png
   python run.py beamng-open           beamng_scene.blend Blender mein kholo
+  python run.py ref-build             reference-style scene (07) -> scene/beamng_reference.blend
+  python run.py ref-quick             chhota test render -> output/preview/beamng_reference_quick.png
+  python run.py ref-render            final still render -> output/beamng_reference.png
+  python run.py ref-open              beamng_reference.blend Blender mein kholo
 """
 import glob, os, shutil, subprocess, sys
 from pathlib import Path
@@ -97,6 +101,18 @@ def main():
         if not beamng_scene.exists():
             sys.exit("Pehle: python run.py beamng-build")
         subprocess.Popen([find_blender(), str(beamng_scene)])
+    elif cmd == "ref-build":
+        run([find_blender(), "-b", "--python", "scripts/07_beamng_reference_scene.py"])
+    elif cmd == "ref-quick":
+        run([find_blender(), "-b", "--python", "scripts/07_beamng_reference_scene.py", "--", "quick"])
+    elif cmd == "ref-render":
+        (ROOT / "output").mkdir(exist_ok=True)
+        run([find_blender(), "-b", "--python", "scripts/07_beamng_reference_scene.py", "--", "render"])
+    elif cmd == "ref-open":
+        ref_scene = ROOT / "scene" / "beamng_reference.blend"
+        if not ref_scene.exists():
+            sys.exit("Pehle: python run.py ref-build")
+        subprocess.Popen([find_blender(), str(ref_scene)])
     else:
         print(__doc__)
 

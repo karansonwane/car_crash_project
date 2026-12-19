@@ -43,13 +43,14 @@ DEFAULTS = {
     "car_yaw_deg": -50.0,               # 0 = seedha camera ki taraf
     "car_pos": [0.9, 0.0],
     "dummy": True,
-    "pine_trees": 900,
-    "leafy_trees": 30,
-    "grass_tufts": 300,
+    "pine_trees": 1100,
+    "leafy_trees": 40,
+    "grass_tufts": 26000,
     "rocks": 22,
     "seed": 11,
     "sun_azimuth_deg": 40.0,            # sun kis taraf se (X axis se Y ki taraf degrees)
-    "sky_strength": 1.6,
+    "sky_strength": 1.5,
+    "exposure": 0.0,                    # +ve = zyada bright
     "cam_loc": [-0.8, -7.2, 1.7],
     "cam_target": [0.9, 0.6, 0.85],
     "cam_lens": 28.0,
@@ -334,11 +335,20 @@ def mat_terrain():
     nz.inputs["Detail"].default_value = 4.0
     nt.links.new(tc.outputs["Object"], nz.inputs["Vector"])
     ramp = nt.nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].position = 0.35
-    ramp.color_ramp.elements[0].color = (0.10, 0.34, 0.03, 1)
-    ramp.color_ramp.elements[1].position = 0.65
-    ramp.color_ramp.elements[1].color = (0.34, 0.62, 0.06, 1)
-    nt.links.new(nz.outputs["Fac"], ramp.inputs["Fac"])
+    ramp.color_ramp.elements[0].position = 0.30
+    ramp.color_ramp.elements[0].color = (0.05, 0.32, 0.01, 1)
+    ramp.color_ramp.elements[1].position = 0.70
+    ramp.color_ramp.elements[1].color = (0.30, 0.68, 0.03, 1)
+    nz2 = nt.nodes.new("ShaderNodeTexNoise")            # baareek mottling: ghaas ke patches
+    nz2.inputs["Scale"].default_value = 1.6
+    nz2.inputs["Detail"].default_value = 8.0
+    nt.links.new(tc.outputs["Object"], nz2.inputs["Vector"])
+    fac = nt.nodes.new("ShaderNodeMix")
+    fac.data_type = "FLOAT"
+    fac.inputs[0].default_value = 0.5
+    nt.links.new(nz.outputs["Fac"], fac.inputs[2])
+    nt.links.new(nz2.outputs["Fac"], fac.inputs[3])
+    nt.links.new(fac.outputs[0], ramp.inputs["Fac"])
 
     folder = ASSETS_DIR / "textures" / "aerial_grass_rock"
     base_col = ramp.outputs[0]
@@ -355,12 +365,12 @@ def mat_terrain():
         nt.links.new(t.outputs[0], bw.inputs[0])
         mul = nt.nodes.new("ShaderNodeMath")
         mul.operation = "MULTIPLY"
-        mul.inputs[1].default_value = 2.4
+        mul.inputs[1].default_value = 1.7
         nt.links.new(bw.outputs[0], mul.inputs[0])
         det = nt.nodes.new("ShaderNodeMix")
         det.data_type = "RGBA"
         det.blend_type = "MULTIPLY"
-        det.inputs[0].default_value = 0.55
+        det.inputs[0].default_value = 0.65
         nt.links.new(ramp.outputs[0], det.inputs[6])
         nt.links.new(mul.outputs[0], det.inputs[7])
         base_col = det.outputs[2]
@@ -382,8 +392,8 @@ def mat_terrain():
         sep = nt.nodes.new("ShaderNodeSeparateXYZ")
         nt.links.new(geo.outputs["Normal"], sep.inputs[0])
         mr = nt.nodes.new("ShaderNodeMapRange")
-        mr.inputs["From Min"].default_value = 0.62
-        mr.inputs["From Max"].default_value = 0.82
+        mr.inputs["From Min"].default_value = 0.40
+        mr.inputs["From Max"].default_value = 0.66
         nt.links.new(sep.outputs["Z"], mr.inputs["Value"])
         mx = nt.nodes.new("ShaderNodeMix")
         mx.data_type = "RGBA"
@@ -516,61 +526,124 @@ def build_sea(sc):
 
 # ------------------------------------------------------------------ trees (procedural, instanced)
 def build_pine_variant(idx, mat_trunk, mat_leaf, rnd):
+    """Bhara hua pine: 10-12 jhukti hui, kaante-daar (star) tiers + patla trunk."""
     bm = bmesh.new()
-    tiers = 6 + (idx % 2)
-    trunk = bmesh.ops.create_cone(bm, cap_ends=True, segments=7, radius1=0.32, radius2=0.2, depth=3.2,
-                                  matrix=Matrix.Translation((0, 0, 1.6)))
+    tiers = 10 + (idx % 3)
+    total_h = rnd.uniform(11.0, 13.0)
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=0.34, radius2=0.12, depth=total_h * 0.95,
+                          matrix=Matrix.Translation((0, 0, total_h * 0.475)))
     for f in bm.faces:
         f.material_index = 0
-    z = 1.7
+    z = 1.6
+    seg = 18
     for i in range(tiers):
-        t = i / tiers
-        r = (2.7 - 2.0 * t) * rnd.uniform(0.9, 1.1)
-        hgt = 3.0 - 0.6 * t
-        res = bmesh.ops.create_cone(bm, cap_ends=False, segments=11, radius1=r, radius2=0.05, depth=hgt,
+        t = i / (tiers - 1)
+        r = (3.5 - 2.9 * t) * rnd.uniform(0.92, 1.08)          # neeche chaura, upar patla
+        hgt = (3.4 - 1.4 * t)
+        res = bmesh.ops.create_cone(bm, cap_ends=False, segments=seg, radius1=r, radius2=0.04, depth=hgt,
                                     matrix=Matrix.Translation((0, 0, z + hgt / 2)))
-        for v in res["verts"]:
+        ring = [v for v in res["verts"] if v.co.z < z + 0.01]
+        ring.sort(key=lambda v: math.atan2(v.co.y, v.co.x))
+        for k, v in enumerate(ring):
             ang = math.atan2(v.co.y, v.co.x)
-            v.co.x += math.cos(ang) * rnd.uniform(-0.18, 0.18)
-            v.co.y += math.sin(ang) * rnd.uniform(-0.18, 0.18)
+            spike = 1.0 if k % 2 == 0 else rnd.uniform(0.62, 0.8)  # ek chhodkar ek andar -> branch jaisa
+            rr = r * spike * rnd.uniform(0.92, 1.08)
+            v.co.x, v.co.y = math.cos(ang) * rr, math.sin(ang) * rr
+            v.co.z -= 0.45 * spike + rnd.uniform(-0.05, 0.15)     # tips neeche jhuke hue
+        for v in res["verts"]:
+            if v.co.z > z + 0.01 and abs(v.co.x) + abs(v.co.y) > 0.2:   # beech ke vertices halka hilao
+                v.co.x += rnd.uniform(-0.06, 0.06)
+                v.co.y += rnd.uniform(-0.06, 0.06)
         for f in {f for v in res["verts"] for f in v.link_faces}:
             f.material_index = 1
-        z += hgt * 0.62
+        z += hgt * 0.60
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return bm_to_mesh(f"Pine_{idx}", bm, (mat_trunk, mat_leaf))
 
 
 def build_leafy_variant(idx, mat_trunk, mat_leaf, rnd):
+    """Gol-matol patte wala ped: moti trunk, 2-3 branches, 16-20 chhote leaf-clumps ka dome."""
     bm = bmesh.new()
-    h = rnd.uniform(2.4, 3.2)
-    bmesh.ops.create_cone(bm, cap_ends=True, segments=7, radius1=0.3, radius2=0.16, depth=h,
+    h = rnd.uniform(3.0, 4.0)
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=9, radius1=0.42, radius2=0.22, depth=h,
                           matrix=Matrix.Translation((0, 0, h / 2)))
+    tips = []
+    for k in range(3):
+        a = rnd.uniform(0, 6.283) + k * 2.1
+        d = Vector((math.cos(a) * 1.4, math.sin(a) * 1.4, 1.8))
+        base = Vector((0, 0, h * 0.8))
+        tips.append(base + d * 1.0)
+        L = d.length
+        q = d.to_track_quat("Z", "Y")
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=6, radius1=0.16, radius2=0.08, depth=L,
+                              matrix=Matrix.Translation(base + d / 2) @ q.to_matrix().to_4x4())
     for f in bm.faces:
         f.material_index = 0
-    for k in range(5):
-        r = rnd.uniform(1.4, 2.1)
-        off = Vector((rnd.uniform(-1.3, 1.3), rnd.uniform(-1.3, 1.3), h + rnd.uniform(0.6, 2.2)))
+    centre = Vector((0, 0, h + 1.8))
+    n = 18
+    for k in range(n):
+        # dome ke andar random point
+        u, v = rnd.random(), rnd.random()
+        th, ph = 6.283 * u, math.acos(1 - 0.85 * v)
+        rad = rnd.uniform(1.6, 2.7)
+        off = centre + Vector((math.sin(ph) * math.cos(th) * rad * 1.2,
+                               math.sin(ph) * math.sin(th) * rad * 1.2,
+                               math.cos(ph) * rad * 0.95))
+        r = rnd.uniform(0.85, 1.35)
         res = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r, matrix=Matrix.Translation(off))
-        for v in res["verts"]:
-            c = v.co - off
-            v.co = off + c * (1.0 + 0.22 * noise.noise(v.co * 1.3 + Vector((idx * 7.0, k, 0))))
-        for f in {f for v in res["verts"] for f in v.link_faces}:
+        for vv in res["verts"]:
+            c = vv.co - off
+            vv.co = off + c * (1.0 + 0.30 * noise.noise(vv.co * 2.1 + Vector((idx * 5.0, k, 1.0))))
+        for f in {f for vv in res["verts"] for f in vv.link_faces}:
             f.material_index = 1
     return bm_to_mesh(f"Leafy_{idx}", bm, (mat_trunk, mat_leaf))
 
 
-def foliage_mat(name, dark, light):
+def foliage_mat(name, dark, light, bump=0.5, scale=9.0):
     m = new_mat(name)
     nt = m.node_tree
     b = nt.nodes.get("Principled BSDF")
-    setin(b, "Roughness", 0.8)
-    oi = nt.nodes.new("ShaderNodeObjectInfo")
+    setin(b, "Roughness", 0.7)
+    setin(b, "Specular IOR Level", 0.3)
+    oi = nt.nodes.new("ShaderNodeObjectInfo")          # har ped ka alag shade
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    nz = nt.nodes.new("ShaderNodeTexNoise")            # ped ke andar patton ke patches
+    nz.inputs["Scale"].default_value = 2.2
+    nz.inputs["Detail"].default_value = 3.0
+    nt.links.new(tc.outputs["Object"], nz.inputs["Vector"])
+    add = nt.nodes.new("ShaderNodeMath")
+    add.operation = "ADD"
+    nt.links.new(oi.outputs["Random"], add.inputs[0])
+    nt.links.new(nz.outputs["Fac"], add.inputs[1])
+    mul = nt.nodes.new("ShaderNodeMath")
+    mul.operation = "MULTIPLY"
+    mul.inputs[1].default_value = 0.8
+    nt.links.new(add.outputs[0], mul.inputs[0])
     mix = nt.nodes.new("ShaderNodeMix")
     mix.data_type = "RGBA"
     mix.inputs[6].default_value = (*dark, 1)
     mix.inputs[7].default_value = (*light, 1)
-    nt.links.new(oi.outputs["Random"], mix.inputs[0])
+    nt.links.new(mul.outputs[0], mix.inputs[0])
     nt.links.new(mix.outputs[2], b.inputs["Base Color"])
+    # chhote patte/needles ka bump
+    n2 = nt.nodes.new("ShaderNodeTexNoise")
+    n2.inputs["Scale"].default_value = scale
+    n2.inputs["Detail"].default_value = 6.0
+    nt.links.new(tc.outputs["Object"], n2.inputs["Vector"])
+    bp = nt.nodes.new("ShaderNodeBump")
+    bp.inputs["Strength"].default_value = bump
+    nt.links.new(n2.outputs["Fac"], bp.inputs["Height"])
+    nt.links.new(bp.outputs[0], b.inputs["Normal"])
     return m
+
+
+def in_stands(x, y, margin=2.5):
+    """build_stands ke rotated rectangle ke andar? (ghaas/ped/patthar wahan nahi)"""
+    yaw = math.radians(-22)
+    dx, dy = x - 24.0, y - 21.0
+    lx = dx * math.cos(yaw) + dy * math.sin(yaw)
+    ly = -dx * math.sin(yaw) + dy * math.cos(yaw)
+    return -margin < lx < 24.0 + margin and abs(ly) < 9.0 + margin
 
 
 def tree_allowed(x, y, strict_road=14.0):
@@ -581,7 +654,7 @@ def tree_allowed(x, y, strict_road=14.0):
         return False
     if y < 70 and (0 < d < 26 or -18 < d <= 0):
         return False
-    if 14 < x < 50 and 8 < y < 44:      # stands ke liye jagah
+    if in_stands(x, y, 6.0):      # stands ke liye jagah
         return False
     if y > 175 or y < -60:
         return False
@@ -591,9 +664,9 @@ def tree_allowed(x, y, strict_road=14.0):
 def scatter_trees(sc, rnd):
     coll = bpy.data.collections.new("Trees")
     sc.collection.children.link(coll)
-    trunk = mat_basic("Bark", (0.16, 0.09, 0.05), rough=0.95)
-    pine_leaf = foliage_mat("Pine_Needles", (0.02, 0.10, 0.03), (0.05, 0.22, 0.06))
-    leafy_leaf = foliage_mat("Leaf_Canopy", (0.10, 0.36, 0.04), (0.28, 0.58, 0.06))
+    trunk = mat_basic("Bark", (0.30, 0.17, 0.09), rough=0.95)
+    pine_leaf = foliage_mat("Pine_Needles", (0.035, 0.20, 0.05), (0.10, 0.42, 0.08), bump=0.6, scale=12.0)
+    leafy_leaf = foliage_mat("Leaf_Canopy", (0.14, 0.50, 0.04), (0.45, 0.78, 0.08), bump=0.7, scale=7.0)
     pines = [build_pine_variant(i, trunk, pine_leaf, rnd) for i in range(4)]
     leafies = [build_leafy_variant(i, trunk, leafy_leaf, rnd) for i in range(3)]
 
@@ -647,32 +720,114 @@ def import_variants(gltf_path, name_filter=None):
     return meshes
 
 
+def grass_mat():
+    """Neeche gehra hara -> upar chamakta peela-hara; blade ke dono taraf dikhe."""
+    m = new_mat("Grass_Blade")
+    nt = m.node_tree
+    b = nt.nodes.get("Principled BSDF")
+    setin(b, "Roughness", 0.55)
+    setin(b, "Specular IOR Level", 0.35)
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(tc.outputs["Object"], sep.inputs[0])
+    mr = nt.nodes.new("ShaderNodeMapRange")
+    mr.inputs["From Min"].default_value = 0.0
+    mr.inputs["From Max"].default_value = 0.55
+    nt.links.new(sep.outputs["Z"], mr.inputs["Value"])
+    oi = nt.nodes.new("ShaderNodeObjectInfo")
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = (0.06, 0.28, 0.02, 1)
+    ramp.color_ramp.elements[1].position = 1.0
+    ramp.color_ramp.elements[1].color = (0.55, 0.88, 0.10, 1)
+    # har tuft ka thoda alag shade
+    add = nt.nodes.new("ShaderNodeMath")
+    add.operation = "ADD"
+    nt.links.new(mr.outputs["Result"], add.inputs[0])
+    sc_ = nt.nodes.new("ShaderNodeMath")
+    sc_.operation = "MULTIPLY_ADD"
+    sc_.inputs[1].default_value = 0.35
+    sc_.inputs[2].default_value = -0.17
+    nt.links.new(oi.outputs["Random"], sc_.inputs[0])
+    nt.links.new(sc_.outputs[0], add.inputs[1])
+    nt.links.new(add.outputs[0], ramp.inputs["Fac"])
+    nt.links.new(ramp.outputs[0], b.inputs["Base Color"])
+    setin(b, "Emission Strength", 0.12)
+    nt.links.new(ramp.outputs[0], b.inputs["Emission Color"])
+    return m
+
+
+def build_grass_variant(idx, mat, rnd, blades):
+    """Ek tuft = kai curved, nokdaar blades (3 segment, upar patle)."""
+    bm = bmesh.new()
+    for _ in range(blades):
+        a = rnd.uniform(0, 6.283)
+        dist = rnd.uniform(0.0, 0.16)
+        base = Vector((math.cos(a) * dist, math.sin(a) * dist, 0.0))
+        h = rnd.uniform(0.35, 0.75)
+        w = rnd.uniform(0.035, 0.06)
+        lean = Vector((math.cos(a), math.sin(a), 0.0)) * rnd.uniform(0.04, 0.22)   # bahar jhukti hui
+        side = Vector((-math.sin(a), math.cos(a), 0.0))
+        rows = []
+        for k in range(4):
+            t = k / 3
+            pos = base + lean * (t ** 1.6) + Vector((0, 0, h * t))
+            ww = w * (1.0 - t) if k < 3 else 0.0
+            rows.append((pos - side * ww, pos + side * ww))
+        vs = [(bm.verts.new(l), bm.verts.new(r)) for l, r in rows]
+        for k in range(3):
+            if k < 2:
+                bm.faces.new((vs[k][0], vs[k][1], vs[k + 1][1], vs[k + 1][0]))
+            else:
+                bm.faces.new((vs[k][0], vs[k][1], vs[k + 1][0]))
+    me = bpy.data.meshes.new(f"GrassTuft_{idx}")
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(mat)
+    return me
+
+
 def scatter_assets(sc, rnd):
     coll = bpy.data.collections.new("Ground_Cover")
     sc.collection.children.link(coll)
-    g = ASSETS_DIR / "models" / "grass_medium_01" / "grass_medium_01_2k.gltf"
-    if g.exists() and CFG["grass_tufts"] > 0:
-        # sirf halke (kam-poly) variants, taaki render halka rahe
-        tufts = import_variants(g, lambda n: any(k in n for k in ("tall", "small", "mid_b", "mid_c")))
-        n, tries = 0, 0
-        while n < CFG["grass_tufts"] and tries < CFG["grass_tufts"] * 30:
-            tries += 1
-            x, y = rnd.uniform(-45, 55), rnd.uniform(-20, 60)
-            d = x - road_x(y)
-            if abs(d) < ROAD_HALF + 2.0 or not (10 < y < 60 or abs(d) > 9):
-                continue
-            src = rnd.choice(tufts)
-            o = bpy.data.objects.new("Tuft", src.data)
-            link(o, coll)
-            s = rnd.uniform(2.2, 4.6)
-            o.scale = (s, s, s * rnd.uniform(0.9, 1.4))
-            o.rotation_euler.z = rnd.uniform(0, 6.283)
-            o.location = (x, y, terrain_h(x, y) - 0.02)
-            n += 1
-        for t in tufts:
-            bpy.data.objects.remove(t, do_unlink=True)
-        log("grass tufts:", n)
 
+    # ---- ghaas: procedural. Do zone: camera ke paas ghana carpet, door ki pahadiyon par bade tufts
+    if CFG["grass_tufts"] > 0:
+        gm = grass_mat()
+        near_v = [build_grass_variant(i, gm, rnd, rnd.choice((9, 12, 15))) for i in range(6)]
+        far_v = [build_grass_variant(10 + i, gm, rnd, rnd.choice((7, 9))) for i in range(4)]
+        total = CFG["grass_tufts"]
+        n_near, n_far, tries = 0, 0, 0
+        while (n_near < total * 0.8 or n_far < total * 0.2) and tries < total * 40:
+            tries += 1
+            near = n_near < total * 0.8 and (n_far >= total * 0.2 or rnd.random() < 0.8)
+            if near:
+                x, y = rnd.uniform(-34, 40), rnd.uniform(-16, 48)
+            else:
+                x, y = rnd.uniform(-60, 85), rnd.uniform(20, 105)
+            d = x - road_x(y)
+            if abs(d) < ROAD_HALF + 1.9:
+                continue
+            h = terrain_h(x, y)
+            if h < -0.5 or in_stands(x, y):
+                continue
+            patch = noise.noise(Vector((x * 0.09, y * 0.09, 7.0))) * 0.5 + 0.5
+            if rnd.random() > 0.55 + 0.6 * patch:
+                continue
+            o = bpy.data.objects.new("Grass", rnd.choice(near_v if near else far_v))
+            link(o, coll)
+            if near:
+                s_ = rnd.uniform(0.30, 0.50) * (1.0 + max(y, 0) / 50.0)
+                n_near += 1
+            else:
+                s_ = rnd.uniform(0.9, 1.5) * (1.0 + max(y, 0) / 45.0)
+                n_far += 1
+            o.scale = (s_, s_, s_ * rnd.uniform(0.85, 1.4))
+            o.rotation_euler.z = rnd.uniform(0, 6.283)
+            o.location = (x, y, h - 0.02)
+        log("grass tufts:", n_near, "near +", n_far, "far")
+
+    # ---- patthar (project ka gltf asset)
     r = ASSETS_DIR / "models" / "rock_moss_set_02" / "rock_moss_set_02_2k.gltf"
     if r.exists() and CFG["rocks"] > 0:
         rocks = import_variants(r)
@@ -681,15 +836,15 @@ def scatter_assets(sc, rnd):
             tries += 1
             x, y = rnd.uniform(-50, 60), rnd.uniform(-10, 120)
             d = x - road_x(y)
-            if abs(d) < ROAD_HALF + 3.5 or terrain_h(x, y) < -0.5:
+            if abs(d) < ROAD_HALF + 3.5 or terrain_h(x, y) < -0.5 or in_stands(x, y, 4.0):
                 continue
             src = rnd.choice(rocks)
             o = bpy.data.objects.new("Rock", src.data)
             link(o, coll)
-            s = rnd.uniform(0.9, 2.6) * (1.0 + y / 60.0)
-            o.scale = (s, s, s)
+            s_ = rnd.uniform(0.9, 2.6) * (1.0 + y / 60.0)
+            o.scale = (s_, s_, s_)
             o.rotation_euler = (0, 0, rnd.uniform(0, 6.283))
-            o.location = (x, y, terrain_h(x, y) - 0.12 * s)
+            o.location = (x, y, terrain_h(x, y) - 0.12 * s_)
             n += 1
         for t in rocks:
             bpy.data.objects.remove(t, do_unlink=True)
@@ -758,21 +913,22 @@ def build_bridge(sc):
 
 # ------------------------------------------------------------------ rang-birangi stands (right)
 def build_stands(sc):
+    """Reference ki tarah patli rang-birangi seedhiyaan: dhalaan ke saath chadhti hui patti."""
     colors = [(0.95, 0.15, 0.55), (0.05, 0.75, 0.95), (0.10, 0.25, 0.95), (0.95, 0.10, 0.10),
               (0.10, 0.80, 0.20), (0.98, 0.80, 0.05), (0.55, 0.15, 0.85), (0.98, 0.45, 0.05)]
     coll = bpy.data.collections.new("Stands")
     sc.collection.children.link(coll)
     base_x, base_y = 24.0, 21.0
     yaw = math.radians(-22)
-    steps, run, rise, width = 24, 1.0, 0.34, 18.0
+    steps, run, width = 24, 1.0, 18.0
     for i in range(steps):
         m = mat_basic(f"Stand_{i}", colors[i % len(colors)], rough=0.45, spec=0.6)
         lx = i * run
         cx = base_x + lx * math.cos(yaw)
         cy = base_y + lx * math.sin(yaw)
-        top = terrain_h(base_x, base_y) + 0.25 + rise * (i + 1)
-        height = top + 3.0
-        o = box_obj(f"Step_{i}", (run, width, height), (cx, cy, top - height / 2), m, rot_z=yaw, coll=coll)
+        ground = terrain_h(cx, cy)
+        # har step ground se 0.45 m upar, neeche zameen mein dhansa hua (koi lamba diwar nahi)
+        box_obj(f"Step_{i}", (run * 0.92, width, 1.6), (cx, cy, ground + 0.45 - 0.8), m, rot_z=yaw, coll=coll)
 
 
 # ------------------------------------------------------------------ gaadi (project ke cars/*.glb se)
@@ -982,8 +1138,9 @@ def setup_render(sc, quick=False):
     r.image_settings.file_format = "PNG"
     r.image_settings.color_depth = "8"
     try:
-        sc.view_settings.view_transform = "AgX"
-        sc.view_settings.look = "AgX - Punchy"
+        sc.view_settings.view_transform = "Standard"      # AgX hare rang feeke kar deta hai; Standard vivid rakhta hai
+        sc.view_settings.look = "None"
+        sc.view_settings.exposure = CFG["exposure"]
     except Exception:
         try:
             sc.view_settings.view_transform = "Standard"

@@ -1202,6 +1202,7 @@ SV_RAMP7 = (895.0, 925.0, 6.0)      # Level 7: finale jump
 SV_PIT7 = (925.0, 957.0)
 SV_FINISH_Y = 1040.0
 SV_END_Y = 1090.0
+SV_RUN_MAX = 95.0                   # ek gaadi ke run ki max length (sec)
 _SV_H = [(-300, 0.0), (500, 0.0), (592, 13.0), (690, 13.0), (728, 6.0), (1300, 3.0)]
 
 
@@ -1359,7 +1360,7 @@ class SVehicle:
         self.t_go = slot["t_go"]
         self.cruise = rnd.uniform(25.0, 30.0) * (0.93 if self.m > 3000 else 1.0)
         self.skill = rnd.uniform(0.15, 1.0)
-        self.jump_speed = rnd.uniform(25.0, 34.0)
+        self.jump_speed = rnd.uniform(27.0, 33.0)
         self.steer = 0.0
         self.damage = 0.0
         self.events = []           # (t, local_point, intensity)
@@ -1371,6 +1372,10 @@ class SVehicle:
         self.frame_imp_pt = None
         self.part_state = {}       # detach edilen parts
         self.wake_water = False
+        self.asleep = False        # sequential mode: apni baari tak so rahi hai
+        self.gone = False
+        self.done_t = None
+        self.gone_t = None
         self.log = []              # (pos, quat, wheel data) har sample
 
     # ---- coordinate helpers
@@ -1391,7 +1396,7 @@ def road_lane_target(veh, y):
     if half < 7.0:
         lane = max(-2.1, min(2.1, lane))
     if veh.skill > 0.3:                      # samajhdaar driver gantry se pehle dheere-dheere kinare ki lane lete hain
-        wgt = smooth(SV_GANTRY[0] - 110, SV_GANTRY[0] - 35, y) * (1 - smooth(SV_GANTRY[-1] + 8, SV_GANTRY[-1] + 55, y))
+        wgt = smooth(SV_GANTRY[0] - 170, SV_GANTRY[0] - 45, y) * (1 - smooth(SV_GANTRY[-1] + 8, SV_GANTRY[-1] + 135, y))
         outer = (1.0 if veh.lane >= 0 else -1.0) * 6.8
         lane = lane * (1 - wgt) + outer * wgt
     return sv_road_x(y) + lane
@@ -1410,15 +1415,15 @@ def target_speed(veh, y, t, sim):
     if SV_BUMPS[0][0] - 25 < y < SV_BUMPS[-1][0] + 12:
         return c * (0.6 + 0.35 * veh.skill)
     if SV_RAMP2[0] - 70 < y < SV_RAMP2[0] + 5:
-        return max(c + 3.0, 24.5)
+        return 25.0 + 1.2 * veh.skill          # bas itni speed ki gap clear ho (zyada tez = ulti landing)
     if SV_GANTRY[0] - 25 < y < SV_GANTRY[-1] + 20:
         return c * 0.85
     if SV_HILL[0] - 10 < y < SV_HILL[1] + 20:
         return c * 0.82
     ign = t < getattr(veh, "ignore_until", 0.0)
     if SV_CROSS_Y - 70 < y < SV_CROSS_Y - 5 and not ign:
-        tr = sim.train
-        if veh.skill > 0.45 and tr and tr["state"](t)[0] and abs(tr["state"](t)[1]) < 120 + 40:
+        tr_act, tr_x = sim.train_state(t)
+        if veh.skill > 0.45 and tr_act:
             return 0.0 if y > SV_CROSS_Y - 30 else 6.0          # samajhdaar driver rukte hain
         return c * 0.85
     if SV_BRIDGE[0] - 15 < y < SV_BRIDGE[1] + 5:
@@ -1456,7 +1461,7 @@ def drive_vehicle(veh, t, sim):
         ang = 0.0
     wb = abs(veh.wheels[0]["attach"].y - veh.wheels[-1]["attach"].y)
     steer = math.atan2(2.0 * wb * math.sin(ang), ld)
-    smax = min(0.5, 5.4 * wb / max(spd * spd, 4.0))      # lateral accel ~0.55 g se zyada nahi
+    smax = min(0.5, max(0.045, 5.4 * wb / max(spd * spd, 4.0)))      # lateral accel ~0.55 g se zyada nahi
     steer = max(-smax, min(smax, steer))
     vt = target_speed(veh, veh.pos.y, t, sim)
     if vt < 0.3 and abs(spd) < 0.8 and veh.pos.y > 0:           # intezaar bahut lamba ho to aage badho
@@ -1531,6 +1536,27 @@ class Sim:
         for i, sy in enumerate(SV_SWEEP):
             self.sweepers.append({"y": sy, "w": (0.8 if i % 2 == 0 else -0.9), "ph": i * 1.1, "half": 2.9, "r": 0.2})
         self._pending_boulders = []
+        self.sequential = False
+        self.order = []
+        self.active = None
+        self.train_hist = []
+
+    def begin_sequence(self, order, first_go=3.5):
+        """Ek-ek gaadi: sirf active gaadi chalti hai; baaki station par so rahi hain."""
+        self.sequential = True
+        self.order = list(order)
+        for v in self.order:
+            v.asleep = True
+            v.t_go = float("inf")
+        self.active = 0
+        self.order[0].asleep = False
+        self.order[0].t_go = first_go
+
+    def train_state(self, t):
+        if not self.train_hist:
+            return (False, -999.0)
+        ta, L, sp = self.train_hist[-1], self.train["length"], self.train["speed"]
+        return ((t > ta - 7.0) and (t < ta + (L + 14) / sp), sp * (t - ta))
 
     # --- analytic kinematics
     def pend_state(self, p, t):
@@ -1594,7 +1620,7 @@ class Sim:
     def step(self):
         dt = self.dt
         t = self.t
-        vehs = self.veh
+        vehs = [v for v in self.veh if not v.asleep and not v.gone]
         sub_ai = (self.step_i % 4 == 0)
         lead = max((v for v in vehs if not v.dead), key=lambda v: v.pos.y, default=None)
 
@@ -1603,6 +1629,7 @@ class Sim:
             if not self.trig["train"] and lead.pos.y > SV_CROSS_Y - 75:
                 self.trig["train"] = True
                 self.train["t_arrive"] = t + 3.4
+                self.train_hist.append(self.train["t_arrive"])
                 ta, L, sp = self.train["t_arrive"], self.train["length"], self.train["speed"]
                 self.train["state"] = lambda tt, ta=ta, L=L, sp=sp: ((tt > ta - 7.0) and (tt < ta + (L + 14) / sp), sp * (tt - ta))
             if not self.trig["boulders"] and lead.pos.y > SV_HILL[0] - 45:
@@ -1628,12 +1655,13 @@ class Sim:
         for (pos, vel, r) in self.train_chain(t):
             spheres.append((pos, vel, r, None, None))
         for b in self.balls:
-            spheres.append((b["pos"], b["vel"], b["R"], b["m"], b))
+            if not b.get("retired"):
+                spheres.append((b["pos"], b["vel"], b["R"], b["m"], b))
         segs = []
         for s in self.sweepers:
             c, d, a = self.sweeper_state(s, t)
             segs.append((c, d, s["half"], s["r"], s["w"]))
-        ball_force = {id(b): Vector((0, 0, 0)) for b in self.balls}
+        ball_force = {id(b): Vector((0, 0, 0)) for b in self.balls if not b.get("retired")}
 
         for veh in vehs:
             R = veh.R()
@@ -1805,7 +1833,7 @@ class Sim:
             Iw = Rm @ Matrix.Diagonal((veh.I.x, veh.I.y, veh.I.z)) @ Rm.transposed()
             if n_contact >= 2:                         # suspension/tyre ki roll+pitch damping
                 wl = Rm.transposed() @ veh.w
-                T -= Rm @ Vector((veh.I.x * 2.6 * wl.x, veh.I.y * 3.4 * wl.y, 0.0))
+                T -= Rm @ Vector((veh.I.x * 2.6 * wl.x, veh.I.y * 3.4 * wl.y, veh.I.z * 1.1 * wl.z))
             veh.w += Iw_inv @ (T - veh.w.cross(Iw @ veh.w)) * dt
             veh.w *= (1 - 0.05 * dt)
             veh.pos += veh.v * dt
@@ -1817,6 +1845,8 @@ class Sim:
 
         # dynamic boulders
         for b in self.balls:
+            if b.get("retired"):
+                continue
             b["vel"].z -= G_ACC * dt
             b["vel"] += ball_force[id(b)] / b["m"] * dt
             b["pos"] += b["vel"] * dt
@@ -1835,18 +1865,22 @@ class Sim:
                 b["q"] = (Quaternion(ww / ww.length, ww.length * dt) @ b["q"]).normalized()
 
         for d in self.debris:
-            d.step(dt)
+            if not d.car.gone:
+                d.step(dt)
 
         # state checks (har frame-equivalent par)
         self.step_i += 1
         self.t += dt
         if self.step_i % 10 == 0:
             self._post(self.t)
+            self._sequence_manager(self.t)
         if self.step_i % 2 == 0:
             self._log()
 
     def _post(self, t):
         for veh in self.veh:
+            if veh.asleep or veh.gone:
+                continue
             # impact events
             if veh.frame_imp > veh.m * 2.4:
                 inten = max(0.08, min(1.0, veh.frame_imp / (veh.m * 15.0)))
@@ -1899,15 +1933,45 @@ class Sim:
                 veh.fire_t = t + 0.7
                 self.fx["fires"].append((veh.fire_t, veh))
 
+    def _sequence_manager(self, t):
+        if not self.sequential or self.active is None:
+            return
+        v = self.order[self.active]
+        if v.done_t is None:
+            fin_done = v.finished is not None and v.v.length < 1.0 and t > v.finished + 2.5
+            dead_done = v.dead is not None and v.v.length < 1.2 and t > v.dead[0] + 3.5
+            if fin_done or dead_done or t > v.t_go + SV_RUN_MAX:
+                v.done_t = t
+                if v.dead is None and v.finished is None:
+                    v.dead = (t, "timeout")
+        if v.done_t is not None and t > v.done_t + 5.0:
+            v.gone, v.gone_t = True, t
+            self.trig = {"train": False, "boulders": False}
+            self._pending_boulders = []
+            for b in self.balls:
+                if not b.get("retired"):
+                    b["retired"], b["t_end"] = True, t
+            self.active += 1
+            if self.active < len(self.order):
+                n = self.order[self.active]
+                n.asleep = False
+                n.t_go = t + 3.5
+            else:
+                self.active = None
+
     def _log(self):
         self.log_t.append(self.t)
         for veh in self.veh:
+            if veh.gone:
+                continue
             veh.log.append((veh.pos.copy(), veh.q.copy(), tuple(w["L"] for w in veh.wheels), veh.steer,
                             tuple(w["spin"] for w in veh.wheels)))
         for b in self.balls:
-            b["log"].append((self.t, b["pos"].copy(), b["q"].copy()))
+            if not b.get("retired"):
+                b["log"].append((self.t, b["pos"].copy(), b["q"].copy()))
         for d in self.debris:
-            d.log.append((self.t, d.pos.copy(), d.q.copy()))
+            if not d.car.gone:
+                d.log.append((self.t, d.pos.copy(), d.q.copy()))
 
     def spawn_debris_pending(self):
         """_post ke detach events ko Debris bodies mein badlo (turant)."""
@@ -1934,15 +1998,19 @@ class Sim:
             self.step()
             if self.step_i % 10 == 0:
                 self.spawn_debris_pending()
-                done = all((v.dead or v.finished) and v.v.length < 1.0 for v in self.veh)
-                if done and self.t > 20:
-                    break
-                fins = [v.finished for v in self.veh if v.finished]
-                if fins and self.t > min(fins) + 24.0:
-                    break
+                if self.sequential:
+                    if self.active is None:
+                        break
+                else:
+                    done = all((v.dead or v.finished) and v.v.length < 1.0 for v in self.veh)
+                    if done and self.t > 20:
+                        break
+                    fins = [v.finished for v in self.veh if v.finished]
+                    if fins and self.t > min(fins) + 24.0:
+                        break
                 if verbose and int(self.t) != t_last and int(self.t) % 10 == 0:
                     t_last = int(self.t)
-                    print(TAG, f"sim t={self.t:5.1f}s", " ".join(f"{v.name[:5]}:y{v.pos.y:6.0f}" for v in self.veh), flush=True)
+                    print(TAG, f"sim t={self.t:5.1f}s", " ".join(f"{v.name[:5]}:y{v.pos.y:6.0f}" for v in self.veh if not v.asleep and not v.gone), flush=True)
         return self.t
 
 
@@ -2730,8 +2798,16 @@ def build_sv_obstacle_rigs(sc, sim, M):
         prim("cyl", "SweepCap", (0, 0, 0), (0.7, 0.7, 0.7), M["red"], parent=rig)
         rigs["sweep"].append((s, rig))
     # boulders / football
+    tpl = {}
     for i, b in enumerate(sim.balls):
-        o = make_ball_asset(b["kind"], b["R"], M)
+        key = (b["kind"], round(b["R"], 2))
+        if key not in tpl:
+            o = make_ball_asset(b["kind"], b["R"], M)
+            tpl[key] = o
+        else:
+            o = tpl[key].copy()
+            link(o)
+            o.rotation_mode = "QUATERNION"
         rigs["boulders"].append((b, o))
     # train (locomotive + 3 wagons)
     rigs["train"] = build_train(sc, sim)
@@ -2808,6 +2884,8 @@ def veh_pose(veh, tau):
     q = q0.slerp(q1, a)
     Ls = tuple(l0 + (l1 - l0) * a for l0, l1 in zip(L0, L1))
     spins = tuple(x0 + (x1 - x0) * a for x0, x1 in zip(sp0, sp1))
+    if veh.gone_t is not None and tau >= veh.gone_t:
+        pos = pos + Vector((0, 0, -400.0))                  # run khatam: gaadi frame se hata do
     return pos, q, Ls, s0 + (s1 - s0) * a, spins
 
 
@@ -2820,6 +2898,11 @@ def build_timeline(sim, fps=24):
             continue
         if all(abs(t - c) > 5.0 for c, _ in wins):
             wins.append((t, 1.0))
+    for v in sim.veh:                       # finish aur bade crash ke moments par bhi slow-mo
+        if v.finished and all(abs(v.finished - c) > 4.0 for c, _ in wins):
+            wins.append((v.finished, 1.0))
+        if v.dead and v.dead[1] in ("pit", "water") and all(abs(v.dead[0] - c) > 4.0 for c, _ in wins):
+            wins.append((v.dead[0] + 0.2, 1.0))
     # jump apex (L2 / L7): koi bhi gaadi hawa mein unchai par
     for v in sim.veh:
         best, bt = 0.0, None
@@ -3029,7 +3112,194 @@ def plan_camera(sim, taus, fps=24):
     return frames, shots
 
 
+
+
+# ================================================================ SURVIVAL: sequential (ek-ek gaadi) cinematic director
+SEQ_STYLES = {
+    "station": ["chase", "track", "low"], "bumps": ["track", "head", "chase", "low"], "jump": ["side", "high", "head"],
+    "balls": ["head", "side", "track", "high"], "hill": ["chase", "head", "top", "track"], "train": ["side", "high", "head"],
+    "bridge": ["high", "track", "orbit", "chase"], "finish": ["head", "orbit", "side"], "transit": ["chase", "track", "top"],
+}
+
+
+def seq_zone(y):
+    for z in ZONES:
+        if z[1] <= y <= z[2]:
+            return z
+    return ("transit", y - 30, y + 30, y, "transit")
+
+
+def cam_floor(pos, low=1.2):
+    fz = sv_ground(pos.x, pos.y)
+    if SV_BRIDGE[0] - 20 < pos.y < SV_BRIDGE[1] + 20:
+        fz = max(fz, SV_SEA_Z)
+    pos.z = max(pos.z, fz + low)
+    return pos
+
+
+def plan_camera_seq(sim, taus, fps=24):
+    """Har gaadi ka alag cinematic run: title shot -> badalte angles -> finish/wreck reveal."""
+    order = sim.order
+    runs = []
+    for v in order:
+        tgo = v.t_go
+        runs.append((v, tgo - 3.5, tgo, v.done_t if v.done_t is not None else sim.t, v.gone_t if v.gone_t is not None else sim.t))
+    rnd = random.Random(33)
+    frames, shots = [], []
+    cur, smooth_t, prev_pos = None, None, None
+    last_style = None
+    n_shot = 0
+    for fi, tau in enumerate(taus):
+        run = runs[-1]
+        for r in runs:
+            if r[1] <= tau < r[4] + 0.01:
+                run = r
+                break
+        v, ts, tgo, tdone, tgone = run
+        pose = veh_pose(v, min(tau, tgone - 0.05))
+        pv = pose[0]
+        diag = max(v.spec["size"])
+        # ---- A) title / hero shot (gaadi station par khadi)
+        if tau < tgo:
+            age = max(0.0, tau - ts)
+            if v is order[0]:
+                k = clamp(age / 3.5, 0.0, 1.0)
+                pos = Vector((-46.0 + 28.0 * k, -70.0 + 20.0 * k, 24.0 - 15.5 * k))
+                tgt = Vector((pv.x, pv.y, 1.0))
+                lens = 30.0
+            else:
+                a = -1.0 + 0.5 * age
+                R_ = diag * 1.55 + 2.2
+                pos = Vector((pv.x + math.cos(a) * R_ * 0.8 + 5.0, pv.y + math.sin(a) * R_, pv.z + 1.0 + 0.4 * math.sin(age * 1.3)))
+                tgt = pv + Vector((0, 0, 0.8))
+                lens = 40.0
+            frames.append((cam_floor(pos, 0.6), tgt, lens, 0.0, None))
+            cur, smooth_t, prev_pos = None, None, None
+            if fi == 0 or (taus[fi - 1] < ts <= tau):
+                shots.append((tau, "title", v.name, "hero"))
+            continue
+        # ---- C) result (finish celebration / wreck reveal)
+        if tau >= tdone:
+            age = tau - tdone
+            if v.finished:
+                a = 0.5 + 0.38 * age
+                R_ = 11.0 + diag
+                pos = Vector((pv.x + math.cos(a) * R_, pv.y + math.sin(a) * R_, pv.z + 2.4))
+                lens = 32.0
+            elif v.dead and v.dead[1] == "water":               # paani mein gaadi: splash point par upar se dekho
+                pv = Vector((pv.x, pv.y, SV_SEA_Z + 0.6))
+                R_ = 17.0 - 5.0 * clamp(age / 5.0, 0, 1)
+                pos = Vector((pv.x + math.cos(1.2) * R_, pv.y + math.sin(1.2) * R_ - 4.0, SV_SEA_Z + 9.0))
+                lens = 36.0
+            else:
+                a0 = 2.2
+                R_ = (14.0 - 5.0 * clamp(age / 5.0, 0, 1)) + diag * 0.4
+                pos = Vector((pv.x + math.cos(a0) * R_, pv.y + math.sin(a0) * R_, pv.z + 2.6 - 0.9 * clamp(age / 5.0, 0, 1)))
+                lens = 38.0
+            frames.append((cam_floor(pos, 1.0), pv + Vector((0, 0, 0.9)), lens, 0.0, None))
+            if cur is None or cur.get("phase") != "result" or cur.get("v") is not v:
+                cur = {"phase": "result", "v": v}
+                shots.append((tau, "result", v.name, "orbit" if v.finished else "wreck"))
+            smooth_t = None
+            continue
+        # ---- B) run: director
+        zone = seq_zone(pv.y)
+        recent = [e for e in v.events[-6:] if 0 <= tau - e[0] < 0.25 and e[2] > 0.55]
+        need = cur is None or cur.get("phase") != "run" or cur.get("v") is not v
+        if not need:
+            age = tau - cur["t0"]
+            if age > cur["len"]:
+                need = True
+            elif zone[0] != cur["zone"][0] and age > 1.6:
+                need = True
+            elif recent and age > 1.3 and cur["style"] != "impact":
+                need = True
+        if need:
+            age0 = 0.0
+            if recent:
+                style = "impact"
+            else:
+                sl = SEQ_STYLES.get(zone[4], SEQ_STYLES["transit"])
+                style = sl[n_shot % len(sl)]
+                if style == last_style:
+                    style = sl[(n_shot + 1) % len(sl)]
+            n_shot += 1
+            last_style = style
+            side = 1 if pv.y < 30 else rnd.choice((-1, 1))
+            cur = {"phase": "run", "v": v, "t0": tau, "zone": zone, "style": style, "side": side,
+                   "len": 2.2 if style == "impact" else rnd.uniform(3.0, 5.2), "a0": rnd.uniform(0, 6.283),
+                   "imp": (v.to_world(recent[0][1]) if recent else pv.copy())}
+            shots.append((tau, zone[0], v.name, style))
+            prev_pos = None
+            cur["anchor"] = None
+            half = sv_half(pv.y)
+            xc = sv_road_x(pv.y)
+            st_ = style
+            ay = zone[3] if zone[4] in ("jump", "train", "finish") and st_ in ("side", "high", "head") else pv.y
+            if st_ == "side":
+                yy = ay + (0 if zone[4] in ("jump", "train", "finish") else 14.0)
+                cur["anchor"] = Vector((sv_road_x(yy) + side * (sv_half(yy) + 9.0), yy, sv_ground(sv_road_x(yy), yy) + 1.7))
+            elif st_ == "head":
+                yy = ay + 34.0
+                cur["anchor"] = Vector((sv_road_x(yy) + side * (sv_half(yy) + 5.0), yy, sv_ground(sv_road_x(yy), yy) + 1.1))
+            elif st_ == "low":
+                yy = pv.y + 24.0
+                cur["anchor"] = Vector((sv_road_x(yy) + side * (sv_half(yy) + 2.6), yy, sv_ground(sv_road_x(yy), yy) + 0.55))
+            elif st_ == "high":
+                yy = ay + (0 if zone[4] in ("jump", "train", "finish") else 4.0)
+                cur["anchor"] = Vector((sv_road_x(yy) - side * (sv_half(yy) + 12.0), yy, sv_ground(sv_road_x(yy), yy) + 11.0))
+            elif st_ == "impact":
+                ip = cur["imp"]
+                a = cur["a0"]
+                cur["anchor"] = Vector((ip.x + math.cos(a) * 10.0, ip.y + math.sin(a) * 10.0, ip.z + 1.6))
+        age = tau - cur["t0"]
+        st_ = cur["style"]
+        tgt_raw = pv + Vector((0, 0, 0.9))
+        smooth_t = tgt_raw if smooth_t is None else smooth_t.lerp(tgt_raw, 0.3)
+        half = sv_half(pv.y)
+        xc = sv_road_x(pv.y)
+        if st_ in ("side", "head", "low", "high", "impact"):
+            pos = cur["anchor"].copy()
+            dist = (smooth_t - pos).length
+            lens = clamp(dist * 1.3, 24.0, 85.0) if st_ != "low" else clamp(dist * 0.8, 20.0, 40.0)
+        elif st_ == "track":
+            want = Vector((xc + cur["side"] * (half + 9.5), pv.y - 3.0, pv.z + 1.5))
+            prev_pos = want if prev_pos is None else prev_pos.lerp(want, 0.28)
+            pos = prev_pos.copy()
+            lens = 30.0
+        elif st_ == "chase":
+            want = Vector((pv.x + cur["side"] * 2.4, pv.y - (9.5 + diag), pv.z + 3.0))
+            prev_pos = want if prev_pos is None else prev_pos.lerp(want, 0.15)
+            pos = prev_pos.copy()
+            lens = 30.0
+        elif st_ == "orbit":
+            a = cur["a0"] + 0.5 * age
+            pos = Vector((pv.x + math.cos(a) * (9.0 + diag), pv.y + math.sin(a) * (9.0 + diag), pv.z + 2.4))
+            lens = 34.0
+        else:  # top
+            want = Vector((pv.x, pv.y - 5.0, pv.z + 19.0))
+            prev_pos = want if prev_pos is None else prev_pos.lerp(want, 0.2)
+            pos = prev_pos.copy()
+            lens = 34.0
+        cam_floor(pos, 0.5 if st_ == "low" else 1.3)
+        shake = 0.0
+        for (te, lp, inten) in v.events[-8:]:
+            if 0 <= tau - te < 0.7 and inten > 0.3 and (pv - pos).length < 80:
+                shake = max(shake, inten * math.exp(-(tau - te) / 0.25))
+        frames.append((pos, smooth_t.copy(), lens, shake, pv))
+    log("camera shots:", len(shots))
+    return frames, shots
+
+
 # ================================================================ SURVIVAL: animation writer
+def train_xh_at(sim, tau):
+    L, sp = sim.train["length"], sim.train["speed"]
+    for ta in sim.train_hist:
+        if ta - 8.0 < tau < ta + (L + 40) / sp + 2.0:
+            return sp * (tau - ta), ta
+    return None, None
+
+
 def frame_of(taus, t):
     import bisect
     return max(1, min(len(taus), bisect.bisect_left(taus, t) + 1))
@@ -3127,7 +3397,8 @@ def animate_vehicles(sim, taus):
                 dp = deb_pose(d, tau) if (d is not None and tau >= d.log[0][0]) else None
                 if dp is not None:
                     ctr = sp["parts"][o.name]["center"]
-                    M = Matrix.Translation(dp[0]) @ dp[1].to_matrix().to_4x4() @ Matrix.Translation(-ctr) @ M0
+                    off = Vector((0, 0, -400.0)) if (v.gone_t is not None and tau >= v.gone_t) else Vector((0, 0, 0))
+                    M = Matrix.Translation(dp[0] + off) @ dp[1].to_matrix().to_4x4() @ Matrix.Translation(-ctr) @ M0
                 else:
                     M = Xcar @ M0
                 o.matrix_world = M
@@ -3165,7 +3436,7 @@ def animate_obstacles(sim, rigs, taus):
             rig.keyframe_insert("rotation_euler", frame=f)
         for (b, o) in rigs["boulders"]:
             lg = b["log"]
-            if len(lg) < 2 or tau < b["t0"]:
+            if len(lg) < 2 or tau < b["t0"] or (b.get("t_end") is not None and tau > b["t_end"]):
                 o.hide_render = True
                 o.keyframe_insert("hide_render", frame=f)
                 continue
@@ -3176,11 +3447,10 @@ def animate_obstacles(sim, rigs, taus):
             o.hide_render = False
             key_xform(o, f)
             o.keyframe_insert("hide_render", frame=f)
-        if tr and sim.train["t_arrive"] is not None:
+        xh, ta_ = train_xh_at(sim, tau)
+        if tr and xh is not None:
             xc = sv_road_x(SV_CROSS_Y)
-            xh = sim.train["speed"] * (tau - sim.train["t_arrive"])
-            tr["root"].location = (xc + xh - (-tr["ymin"]) * 1.0, SV_CROSS_Y, sv_road_h(SV_CROSS_Y) + 0.12)
-            tr["root"].location.x = xc + xh + tr["ymin"]
+            tr["root"].location = (xc + xh + tr["ymin"], SV_CROSS_Y, sv_road_h(SV_CROSS_Y) + 0.12)
             tr["root"].keyframe_insert("location", frame=f)
             tr["root"].keyframe_insert("rotation_euler", frame=f)
             ang = xh / 0.95
@@ -3196,19 +3466,21 @@ def animate_obstacles(sim, rigs, taus):
 def animate_crossing(sim, arms, taus):
     for (piv, side, lamps) in arms:
         piv.rotation_mode = "XYZ"
-    ta = sim.train["t_arrive"]
+    L, sp = sim.train["length"], sim.train["speed"]
     for fi, tau in enumerate(taus):
         f = fi + 1
-        active = ta is not None and (ta - 7.0) < tau < ta + (sim.train["length"] + 14) / sim.train["speed"]
-        down = 0.0 if active else math.radians(80)
-        if active:
-            down = max(0.0, math.radians(80) * (1.0 - clamp((tau - (ta - 7.0)) / 1.6, 0.0, 1.0)))
-        elif ta is not None and tau > ta:
-            k = clamp((tau - (ta + (sim.train["length"] + 14) / sim.train["speed"])) / 1.6, 0.0, 1.0)
-            down = math.radians(80) * k
+        up = math.radians(80)
+        ang, active = up, False
+        for ta in sim.train_hist:
+            t0, t1 = ta - 7.0, ta + (L + 14) / sp
+            if t0 < tau < t1:
+                active = True
+                ang = up * (1.0 - clamp((tau - t0) / 1.6, 0.0, 1.0))
+            elif t1 <= tau < t1 + 1.6:
+                ang = up * clamp((tau - t1) / 1.6, 0.0, 1.0)
         blink = int(tau * 2.6) % 2 == 0
         for (piv, side, lamps) in arms:
-            piv.rotation_euler = (0.0, side * down, 0.0)
+            piv.rotation_euler = (0.0, side * ang, 0.0)
             piv.keyframe_insert("rotation_euler", frame=f)
             for k2, lp in enumerate(lamps):
                 lp.hide_render = not (active and (blink if k2 == 0 else not blink))
@@ -3403,22 +3675,25 @@ def build_effects(sc, sim, taus, notes):
             o.keyframe_insert("scale", frame=f)
             key_visible(o, f, True)
         key_visible(o, min(len(taus), fe + 1), False)
-    # fireworks at the finish
-    first_fin = min((v.finished for v in sim.veh if v.finished), default=None)
-    if first_fin is not None and CFG["sv"]["fireworks"]:
+    # fireworks har finisher ke liye
+    fins = sorted(v.finished for v in sim.veh if v.finished)
+    if fins and CFG["sv"]["fireworks"]:
         xf = sv_road_x(SV_FINISH_Y)
         zf = sv_surface_z(SV_FINISH_Y)
-        for b in range(7):
-            tb = first_fin + 0.6 + b * 1.15
-            if tb > taus[-1] - 0.5:
-                break
-            c = Vector((xf + rnd.uniform(-26, 26), SV_FINISH_Y + rnd.uniform(18, 60), zf + rnd.uniform(26, 48)))
-            mat = FM["fw%d" % (b % 5)]
-            for i in range(55):
-                o = fx_obj("sphere", "Firework", mat, coll)
-                d = Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))).normalized()
-                animate_particles(o, taus, tb, rnd.uniform(1.5, 2.2), c, d * rnd.uniform(9, 17), 3.5, 0.45, 0.02)
-            count += 1
+        bi = 0
+        for tf in fins:
+            for b in range(3):
+                tb = tf + 0.4 + b * 0.9
+                if tb > taus[-1] - 0.5:
+                    break
+                c = Vector((xf + rnd.uniform(-26, 26), SV_FINISH_Y + rnd.uniform(18, 60), zf + rnd.uniform(26, 48)))
+                mat = FM["fw%d" % (bi % 5)]
+                bi += 1
+                for i in range(50):
+                    o = fx_obj("sphere", "Firework", mat, coll)
+                    d = Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))).normalized()
+                    animate_particles(o, taus, tb, rnd.uniform(1.5, 2.2), c, d * rnd.uniform(9, 17), 3.5, 0.45, 0.02)
+                count += 1
     notes.append(f"effects: {count} groups")
 
 
@@ -3480,13 +3755,15 @@ def _thaw(o):
 
 def sim_save(path, sim):
     import pickle
-    d = {"seed": getattr(sim, "seed", None), "t": sim.t, "log_t": sim.log_t, "t_arrive": sim.train["t_arrive"], "trig": sim.trig,
-         "balls": [{k: b[k] for k in ("kind", "R", "m", "t0", "log")} for b in sim.balls],
+    d = {"train_hist": sim.train_hist, "order": [v.name for v in sim.order], "seq": sim.sequential,
+         "seed": getattr(sim, "seed", None), "t": sim.t, "log_t": sim.log_t, "t_arrive": sim.train["t_arrive"], "trig": sim.trig,
+         "balls": [dict({k: b[k] for k in ("kind", "R", "m", "t0", "log")}, t_end=b.get("t_end")) for b in sim.balls],
          "debris": [{"name": x.name, "car": x.car.name, "t0": x.t0, "log": x.log} for x in sim.debris],
          "fx": {"sparks": sim.fx["sparks"], "explosions": sim.fx["explosions"], "splashes": sim.fx["splashes"],
                 "fires": [(t, v.name) for (t, v) in sim.fx["fires"]]},
          "veh": {v.name: {"log": v.log, "events": v.events, "dead": v.dead, "finished": v.finished, "damage": v.damage,
-                          "part_state": v.part_state, "pos": v.pos, "v": v.v} for v in sim.veh}}
+                          "part_state": v.part_state, "pos": v.pos, "v": v.v, "done_t": v.done_t, "gone_t": v.gone_t,
+                          "t_go": v.t_go} for v in sim.veh}}
     with open(path, "wb") as f:
         pickle.dump(_freeze(d), f)
 
@@ -3497,6 +3774,9 @@ def sim_load(path, sim):
         d = _thaw(pickle.load(f))
     byname = {v.name: v for v in sim.veh}
     sim.t, sim.log_t = d["t"], d["log_t"]
+    sim.train_hist = d.get("train_hist", [])
+    sim.sequential = d.get("seq", False)
+    sim.order = [byname[n] for n in d.get("order", [])]
     ta, L, sp = d["t_arrive"], sim.train["length"], sim.train["speed"]
     sim.train["t_arrive"] = ta
     if ta is not None:
@@ -3513,13 +3793,17 @@ def sim_load(path, sim):
         v = byname[n]
         v.log, v.events, v.dead, v.finished, v.damage, v.part_state = vd["log"], vd["events"], vd["dead"], vd["finished"], vd["damage"], vd["part_state"]
         v.pos, v.v = vd["pos"], vd["v"]
+        v.done_t, v.gone_t, v.t_go = vd.get("done_t"), vd.get("gone_t"), vd.get("t_go", v.t_go)
 
 
 # ================================================================ SURVIVAL: main pipeline
 SV_DEFAULTS = {
     "pines": 1100, "leafy": 50, "grass": 22000, "rocks": 40,
     "max_dents": 4, "max_spark_events": 40, "fire_secs": 28.0, "fireworks": True,
-    "fps": 24, "seed": 3, "sim_max": 105.0, "auto_seed_tries": 4,
+    "fps": 24, "seed": 3, "sim_max": 105.0, "auto_seed_tries": 3,
+    "mode": "sequential",            # "sequential" = ek-ek gaadi ka alag run, "parallel" = sab saath
+    "only": "",                      # sirf is naam wali gaadi ka video, jaise "kei" ya "limousine"
+    "seq_sim_max": 900.0,
     "render": {"width": 1920, "height": 1080, "samples": 64, "motion_blur": True},
     "quick": {"width": 960, "height": 540, "samples": 10},
 }
@@ -3571,13 +3855,19 @@ def build_sim(specs, seed, sv):
     vehs = [SVehicle(sp, rnd, slots[i]) for i, sp in enumerate(order)]
     sim = Sim(vehs, rnd)
     sim.seed = seed
+    if sv.get("mode", "sequential") == "sequential":
+        sim.begin_sequence(sorted(vehs, key=lambda v: (-v.pos.y, v.pos.x)))
     return sim, vehs
 
 
-def sim_drama(vehs):
+def sim_drama(vehs, sequential=False):
     f = sum(1 for v in vehs if v.finished)
     d = sum(1 for v in vehs if v.dead and not v.finished)
-    score = -abs(f - 2) * 2 - (0 if d >= 2 else 2) - (0 if f >= 1 else 3)
+    if sequential:
+        n = len(vehs)
+        score = -abs(f - max(1, n // 2)) - (0 if d >= 1 else 3) - (0 if f >= 1 else 4)
+    else:
+        score = -abs(f - 2) * 2 - (0 if d >= 2 else 2) - (0 if f >= 1 else 3)
     return f, d, score
 
 
@@ -3589,6 +3879,8 @@ def run_best_sim(specs, sv, cache):
             seed = pickle.load(fh).get("seed")
         sim, vehs = build_sim(specs, seed, sv)
         sim_load(cache, sim)
+        for v in vehs:
+            v.gone = v.gone_t is not None
         log("sim cache se load hua (seed %s):" % seed, cache)
         return sim, vehs
     best = None
@@ -3596,10 +3888,11 @@ def run_best_sim(specs, sv, cache):
         seed = int(sv["seed"]) + k
         sim, vehs = build_sim(specs, seed, sv)
         log(f"physics simulation: seed {seed} ({len(vehs)} gaadiyan, 240 Hz)...")
-        sim.run(t_max=sv["sim_max"])
-        f, d, score = sim_drama(vehs)
+        seq = sv.get("mode", "sequential") == "sequential"
+        sim.run(t_max=(sv["seq_sim_max"] if seq else sv["sim_max"]))
+        f, d, score = sim_drama(vehs, seq)
         log(f"  seed {seed}: finishers={f} crashes={d} score={score}")
-        if f in (1, 2, 3) and d >= 2:
+        if len(vehs) == 1 or (seq and 1 <= f <= max(1, len(vehs) - 1) and d >= 1) or (not seq and f in (1, 2, 3) and d >= 2):
             best = (score, sim, vehs)
             break
         if best is None or score > best[0]:
@@ -3626,14 +3919,18 @@ def survival_main():
 
     # 1) gaadiyan (cars/ se auto-discover) + physics simulation
     specs = discover_vehicles(sc)
+    if sv.get("only"):
+        specs = [sp for sp in specs if sv["only"].lower() in sp["name"].lower()]
+    if sv.get("max_vehicles"):
+        specs = specs[: int(sv["max_vehicles"])]
     if not specs:
-        sys.exit("cars/ mein koi drivable gaadi nahi mili.")
+        sys.exit("cars/ mein koi drivable gaadi nahi mili (ya 'only' filter se koi match nahi hui).")
     cache = os.environ.get("SV_SIM_CACHE")
     sim, vehs = run_best_sim(specs, sv, cache)
     T = sim.t
     if os.environ.get("SV_SIM_ONLY"):
         for v in vehs:
-            log(f"  {v.name:28s} fin={v.finished} dead={v.dead and v.dead[1]}")
+            log(f"  {v.name:28s} fin={v.finished} dead={v.dead and v.dead[1]} t_go={v.t_go:.1f} done={v.done_t} run_len={(v.done_t - v.t_go) if v.done_t else None}")
         return
     for v in vehs:
         res = "FINISHED %.1fs" % v.finished if v.finished else ("%s @ y=%.0f" % (v.dead[1], v.pos.y) if v.dead else "stopped")
@@ -3641,7 +3938,7 @@ def survival_main():
     # sim ke baad: jo vehicle abhi bhi chal rahi thi unko stuck maan lo
     # 2) timeline (slow-mo) + camera plan
     taus, wins = build_timeline(sim, sv["fps"])
-    plan, shots = plan_camera(sim, taus, sv["fps"])
+    plan, shots = (plan_camera_seq(sim, taus, sv["fps"]) if sim.sequential else plan_camera(sim, taus, sv["fps"]))
     n_frames = len(taus)
     log(f"timeline: {n_frames} frames = {n_frames / sv['fps']:.1f}s video, slow-mo windows: {len(wins)}")
     focus = [(-60.0, 30.0)] + [(s[0] - 55.0, s[1] + 55.0) for s in [(z[3] - 40, z[3] + 40) for z in ZONES]]
@@ -3694,6 +3991,7 @@ def survival_main():
     log("saved:", out)
     summary = {"frames": n_frames, "seconds": round(n_frames / sv["fps"], 1),
                "results": {v.name: (round(v.finished, 1) if v.finished else (v.dead[1] if v.dead else "stopped")) for v in vehs},
+               "order": [v.name for v in sim.order],
                "shots": [list(s) for s in shots[:40]]}
     (ROOT / "output").mkdir(exist_ok=True)
     (ROOT / "output" / "survival_summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
@@ -3716,7 +4014,8 @@ def survival_main():
             r.ffmpeg.codec = "H264"
             r.ffmpeg.constant_rate_factor = "HIGH"
             r.ffmpeg.ffmpeg_preset = "GOOD"
-            r.filepath = str(ROOT / "output" / ("vehicle_survival_preview.mp4" if quick else "vehicle_survival.mp4"))
+            tag = ("_" + sv["only"].lower().replace(" ", "-")) if sv.get("only") else ""
+            r.filepath = str(ROOT / "output" / (f"vehicle_survival{tag}_preview.mp4" if quick else f"vehicle_survival{tag}.mp4"))
         except Exception as e:  # noqa
             log("FFMPEG output nahi mila, PNG sequence:", e)
             r.image_settings.file_format = "PNG"

@@ -162,3 +162,15 @@ finish karein), `grass`, `pines`, `leafy`, `rocks`, `render` (`width`, `height`,
 `SV_DEFAULTS` mein. Sandbox test: Blender 5.0.1, Cycles. Heavy scene hai - viewport slow ho to `grass` / `pines` kam karo.
 Preview: `output/survival_preview_sheet.png`.
 
+
+### Survival: ek-ek gaadi ka cinematic run (default `mode: "sequential"`)
+Ab har gaadi ka **alag run** hota hai: pehli gaadi ka kaam (finish ya crash) khatam hone ke baad hi agli start hoti hai.
+Har run: title/hero shot -> 7 levels par badalte camera angles (side, head-on, low, high, top, tracking, chase, orbit, impact) ->
+finish celebration ya wreck reveal. 6 gaadiyon ka poora video lagbhag 7-8 minute ka banta hai.
+
+    # sab gaadiyan ek lambi video mein
+    blender -b --python scripts/07_beamng_reference_scene.py -- survival render
+    # sirf ek gaadi ka video (PowerShell):  $env:SV_CFG='{"only":"kei"}'
+    # sab saath (purana tareeka):          "vehicle_survival": {"mode": "parallel"}  ya  $env:SV_CFG='{"mode":"parallel"}'
+
+`config.json` / `SV_CFG` keys: `mode`, `only`, `max_vehicles`, `seed`, `auto_seed_tries`, `grass`, `pines`, `render`...

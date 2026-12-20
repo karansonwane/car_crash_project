@@ -19,6 +19,11 @@
   python run.py ref-quick             chhota test render -> output/preview/beamng_reference_quick.png
   python run.py ref-render            final still render -> output/beamng_reference.png
   python run.py ref-open              beamng_reference.blend Blender mein kholo
+  python run.py survival-build        Vehicle Survival Challenge (07): scene + physics bake -> scene/vehicle_survival_reference07.blend
+  python run.py survival-stills       12 test frames -> output/preview/survival_f*.png
+  python run.py survival-quick        chhota video (960x540) -> output/vehicle_survival_preview.mp4
+  python run.py survival-render       full video (1920x1080) -> output/vehicle_survival.mp4
+  python run.py survival-open         survival .blend Blender mein kholo
 """
 import glob, os, shutil, subprocess, sys
 from pathlib import Path
@@ -101,6 +106,21 @@ def main():
         if not beamng_scene.exists():
             sys.exit("Pehle: python run.py beamng-build")
         subprocess.Popen([find_blender(), str(beamng_scene)])
+    elif cmd == "survival-build":
+        run([find_blender(), "-b", "--python", "scripts/07_beamng_reference_scene.py", "--", "survival"])
+    elif cmd == "survival-stills":
+        run([find_blender(), "-b", "--python", "scripts/07_beamng_reference_scene.py", "--", "survival", "quick", "stills"])
+    elif cmd == "survival-quick":
+        (ROOT / "output").mkdir(exist_ok=True)
+        run([find_blender(), "-b", "--python", "scripts/07_beamng_reference_scene.py", "--", "survival", "quick", "render"])
+    elif cmd == "survival-render":
+        (ROOT / "output").mkdir(exist_ok=True)
+        run([find_blender(), "-b", "--python", "scripts/07_beamng_reference_scene.py", "--", "survival", "render"])
+    elif cmd == "survival-open":
+        sv_scene = ROOT / "scene" / "vehicle_survival_reference07.blend"
+        if not sv_scene.exists():
+            sys.exit("Pehle: python run.py survival-build")
+        subprocess.Popen([find_blender(), str(sv_scene)])
     elif cmd == "ref-build":
         run([find_blender(), "-b", "--python", "scripts/07_beamng_reference_scene.py"])
     elif cmd == "ref-quick":

@@ -138,3 +138,27 @@ alag hain (`beamng_reference.*`), isliye dono saath chal sakte hain.
 Settings `config.json` ke optional `"beamng_scene"` block se (keys: `car_file`, `car_color`, `car_yaw_deg`, `dummy`,
 `pine_trees`, `leafy_trees`, `grass_tufts`, `rocks`, `sun_azimuth_deg`, `cam_loc`, `cam_target`, `render`...;
 defaults script ke upar `DEFAULTS` mein). `output/beamng_reference_preview.png` 1280x720 / 64 samples ka sample render hai.
+
+## 6) Ultimate Vehicle Survival Challenge (`07_beamng_reference_scene.py`, survival mode)
+`cars/` ki **saari asli drivable gaadiyan** (4 pahiye wale `.glb`, "copy" duplicates skip) auto-discover hoti hain aur ek hi
+lambi road par 7 levels se guzarti hain, petrol station se shuru -> finish arch tak. `steam-locomotive` + `railway-track`
+level-crossing train banti hain, `football` giant rolling ball (import na ho to procedural fallback). Scene mein koi text nahi.
+
+| Command | Kya hota hai |
+|---|---|
+| `python run.py survival-build` | physics simulate + keyframes bake -> `scene/vehicle_survival_reference07.blend` |
+| `python run.py survival-stills` | 12 test frames -> `output/preview/survival_f*.png` |
+| `python run.py survival-quick` | 960x540 low-sample video -> `output/vehicle_survival_preview.mp4` |
+| `python run.py survival-render` | full 1920x1080 video -> `output/vehicle_survival.mp4` |
+| `python run.py survival-open` | Blender mein kholo |
+
+Levels: 1 speed bumps - 2 ramp + lava gap - 3 wrecking balls - 4 uphill + rolling football/boulders - 5 train crossing -
+6 narrow bridge + rotating sweepers - 7 finale jump + finish. Physics custom raycast-vehicle solver (suspension, tyre friction,
+rollover, collisions, damage, toote darwaze) hai, jo keyframes mein bake hota hai (real-time game nahi, cinematic video).
+Dents shape-keys se bante hain (soft-body nahi).
+
+`config.json` mein optional `"vehicle_survival"` block: `seed`, `auto_seed_tries` (aisa seed chunta hai jisme 1-3 gaadiyan
+finish karein), `grass`, `pines`, `leafy`, `rocks`, `render` (`width`, `height`, `samples`), `fireworks`... Defaults script ke
+`SV_DEFAULTS` mein. Sandbox test: Blender 5.0.1, Cycles. Heavy scene hai - viewport slow ho to `grass` / `pines` kam karo.
+Preview: `output/survival_preview_sheet.png`.
+

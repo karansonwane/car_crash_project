@@ -2611,6 +2611,27 @@ def sv_scatter_nature(sc, rnd, focus, cam_lines=()):
 _FOOTBALL_FAILED = False
 
 
+def soccer_material():
+    m = new_mat("SV_SoccerBall")
+    nt = m.node_tree
+    b = nt.nodes.get("Principled BSDF")
+    setin(b, "Roughness", 0.35)
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    vo = nt.nodes.new("ShaderNodeTexVoronoi")
+    vo.inputs["Scale"].default_value = 3.2
+    nt.links.new(tc.outputs["Object"], vo.inputs["Vector"])
+    bw = nt.nodes.new("ShaderNodeRGBToBW")
+    nt.links.new(vo.outputs["Color"], bw.inputs[0])
+    cr = nt.nodes.new("ShaderNodeValToRGB")
+    cr.color_ramp.interpolation = "CONSTANT"
+    cr.color_ramp.elements[0].color = (0.02, 0.02, 0.02, 1)
+    cr.color_ramp.elements[1].position = 0.38
+    cr.color_ramp.elements[1].color = (0.96, 0.96, 0.96, 1)
+    nt.links.new(bw.outputs[0], cr.inputs["Fac"])
+    nt.links.new(cr.outputs[0], b.inputs["Base Color"])
+    return m
+
+
 def make_ball_asset(kind, R, M):
     """football (glb) ya fallback soccer-ball; rock = gltf rock. Returns object (sab frames mein animate hoga)."""
     global _FOOTBALL_FAILED
@@ -2635,6 +2656,12 @@ def make_ball_asset(kind, R, M):
                 for c in list(o.users_collection):
                     c.objects.unlink(o)
                 link(o)
+                # glb ke textures (KTX2/basisu) load na hon to procedural soccer-ball material
+                bad = [im for im in bpy.data.images if "football" in im.name.lower() and (im.size[0] == 0 or im.size[1] == 0)]
+                if bad:
+                    o.data.materials.clear()
+                    o.data.materials.append(soccer_material())
+                    log("football textures load nahi hue -> procedural material")
                 return o
             for o2 in new:
                 bpy.data.objects.remove(o2, do_unlink=True)
@@ -3642,6 +3669,11 @@ def survival_main():
     log("dent shape-keys:", nd)
     build_effects(sc, sim, taus, notes)
     write_camera(sc, plan, taus)
+    for (t_, zone_, subj_, style_) in shots:
+        sc.timeline_markers.new(f"{zone_}:{style_}:{subj_[:10]}", frame=frame_of(taus, t_))
+    for c_, hw_ in wins:
+        sc.timeline_markers.new("SLOW-MO", frame=frame_of(taus, c_))
+    log(f"timeline markers: {len(sc.timeline_markers)} (har cut ek marker)")
     # 5) render settings
     setup_render(sc, quick=False)
     r = sc.render

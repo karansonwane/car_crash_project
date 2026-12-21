@@ -6,9 +6,10 @@ obstacle levels, rail crossing and cinematic cameras. Vehicle motion is keyframe
 road/obstacles use rigid-body collision. This is a cinematic prototype, not a
 soft-body vehicle dynamics solver.
 """
-import bpy, json, math, random
+import bpy, json, math, os, random
 from pathlib import Path
 from mathutils import Vector, Matrix
+from mathutils import noise as mnoise
 
 ROOT = Path(__file__).resolve().parent.parent
 CARS = ROOT / "cars"
@@ -24,6 +25,114 @@ VEHICLES = [
 ]
 
 def log(*a): print("[survival]", *a, flush=True)
+
+# ---------------------------------------------------------------- quality profile
+# Change these numbers (or set env SURVIVAL_ENGINE=CYCLES for the final film render).
+QUALITY = {
+    "width": 1920, "height": 1080,      # final render size (use 3840x2160 for 4K)
+    "eevee_samples": 256,               # was 64
+    "cycles_samples": 192,              # used only with SURVIVAL_ENGINE=CYCLES
+    "exposure": 0.0,
+    "sun_strength": 3.6,                # W/m2, real daylight is ~3-5 in Blender
+    "sun_angle_deg": 0.9,               # small angle = crisp, believable shadows
+    "haze_density": 0.0011,             # subtle atmospheric depth; 0 disables
+    "road_tile_m": 3.2,                 # asphalt texture tile size in metres
+}
+# Road spans Y_START..Y_END so that all six queued vehicles and the finish arch sit on asphalt.
+ROAD_Y0, ROAD_Y1 = -118.0, 150.0
+ROAD_C, ROAD_L = (ROAD_Y0 + ROAD_Y1) / 2, ROAD_Y1 - ROAD_Y0
+# Real-world-ish lengths (metres) instead of forcing every vehicle to 4.2.
+LENGTHS = {
+    "kei-hatchback.glb": 3.5, "rally-raid-pickup.glb": 5.2, "rallycross-car.glb": 4.2,
+    "soft-top-4x4.glb": 4.0, "vintage-wedding-limousine.glb": 5.6, "walk-in-parcel-van.glb": 5.8,
+}
+FLAT_ZONES = []   # (cx, cy, half_x, half_y) areas where terrain is flattened (petrol station, driveway)
+
+
+def safe_set(owner, attr, value):
+    try:
+        if hasattr(owner, attr):
+            setattr(owner, attr, value)
+            return True
+    except Exception as exc:
+        log("skip", attr, "->", exc)
+    return False
+
+
+def flatten_factor(x, y):
+    f = 1.0
+    for cx, cy, hx, hy in FLAT_ZONES:
+        d = math.hypot(max(0.0, abs(x - cx) - hx), max(0.0, abs(y - cy) - hy))
+        t = max(0.0, min(1.0, d / 14.0))
+        f = min(f, t * t * (3 - 2 * t))
+    return f
+
+
+def terrain_height(x, y):
+    edge = max(0.0, min(1.0, (abs(x) - 10.5) / 42.0))
+    hills = math.sin(x * .031 + 1.4) * math.cos(y * .024) + .42 * math.sin(y * .057 + x * .019)
+    h = edge * (.15 + abs(hills) * 2.4) + max(0, abs(x) - 65) * .025
+    h += edge * .45 * mnoise.fractal(Vector((x * .085, y * .085, 3.7)), .8, 2.0, 4)   # small bumps
+    return h * flatten_factor(x, y)
+
+
+def apply_quality(scene):
+    """Render-quality setup that tolerates differences between Blender 4.x and 5.x."""
+    want_cycles = os.environ.get("SURVIVAL_ENGINE", "").upper() == "CYCLES"
+    if want_cycles:
+        try:
+            scene.render.engine = "CYCLES"
+        except Exception as exc:
+            log("Cycles unavailable, staying on EEVEE:", exc)
+            want_cycles = False
+    if want_cycles:
+        cy = scene.cycles
+        cy.samples = QUALITY["cycles_samples"]
+        cy.use_adaptive_sampling = True
+        cy.adaptive_threshold = 0.01
+        cy.use_denoising = True
+        safe_set(cy, "denoiser", "OPENIMAGEDENOISE")
+        cy.max_bounces = 8
+        try:
+            prefs = bpy.context.preferences.addons["cycles"].preferences
+            for dt in ("OPTIX", "CUDA", "HIP", "METAL", "ONEAPI"):
+                try:
+                    prefs.compute_device_type = dt
+                    prefs.get_devices()
+                    if any(d.type == dt for d in prefs.devices):
+                        for d in prefs.devices:
+                            d.use = d.type == dt
+                        cy.device = "GPU"
+                        break
+                except Exception:
+                    continue
+        except Exception as exc:
+            log("GPU setup skipped:", exc)
+        log("Engine: CYCLES", QUALITY["cycles_samples"], "samples")
+    ev = scene.eevee
+    safe_set(ev, "taa_render_samples", QUALITY["eevee_samples"])
+    safe_set(ev, "taa_samples", 32)
+    # Blender 4.2+/5.x EEVEE (ray traced shadows + screen-space GI = contact shadows / occlusion)
+    safe_set(ev, "use_raytracing", True)
+    safe_set(ev, "shadow_ray_count", 3)
+    safe_set(ev, "shadow_step_count", 12)
+    safe_set(ev, "use_shadows", True)
+    safe_set(ev, "volumetric_end", 300.0)
+    safe_set(ev, "volumetric_samples", 96)
+    safe_set(ev, "use_volumetric_shadows", True)
+    # Legacy EEVEE (Blender <= 4.1)
+    safe_set(ev, "use_gtao", True)
+    safe_set(ev, "gtao_distance", 2.0)
+    safe_set(ev, "gtao_factor", 1.3)
+    safe_set(ev, "use_ssr", True)
+    safe_set(ev, "use_soft_shadows", True)
+    safe_set(ev, "shadow_cube_size", "2048")
+    safe_set(ev, "shadow_cascade_size", "4096")
+    safe_set(ev, "use_shadow_high_bitdepth", True)
+    safe_set(ev, "use_bloom", True)
+    safe_set(ev, "bloom_intensity", 0.04)
+    scene.render.filter_size = 1.25
+    log("Quality profile applied:", QUALITY["width"], "x", QUALITY["height"], "| eevee samples", QUALITY["eevee_samples"])
 
 def mat(name, color, metallic=0.0, rough=0.55, emission=0.0):
     m=bpy.data.materials.new(name); m.diffuse_color=(*color,1); m.use_nodes=True
@@ -87,7 +196,7 @@ def import_vehicle(path, index, y):
     hi=Vector((max(p.x for p in pts),max(p.y for p in pts),max(p.z for p in pts)))
     dims=hi-lo
     # Normalize length to 4.2 Blender units while retaining original proportions.
-    factor=4.2/max(dims.x,dims.y,0.001)
+    factor=LENGTHS.get(path.name,4.2)/max(dims.x,dims.y,0.001)
     root=bpy.data.objects.new("VehicleRoot_%02d_%s"%(index,path.stem),None)
     bpy.context.scene.collection.objects.link(root)
     # Parent while preserving world transforms; shift model center to root origin.
@@ -104,6 +213,17 @@ def import_vehicle(path, index, y):
     root.location.x=-center.x*factor
     root["source_asset"]=path.name
     root["vehicle_index"]=index
+    # Glossy clear-coated paint on body materials (names such as paint/body/car).
+    for o in meshes:
+        for slot in o.material_slots:
+            m=slot.material
+            if not m or not m.use_nodes: continue
+            if not any(k in m.name.lower() for k in ("paint","body","carpaint","car_")): continue
+            b=m.node_tree.nodes.get("Principled BSDF")
+            if not b: continue
+            for key,val in (("Coat Weight",1.0),("Coat Roughness",0.04)):
+                if key in b.inputs: b.inputs[key].default_value=val
+            if "Roughness" in b.inputs: b.inputs["Roughness"].default_value=min(b.inputs["Roughness"].default_value,.32)
     for o in meshes:
         if any(k in o.name.lower() for k in ("wheel","tire","tyre")):
             o["wheel_candidate"]=True
@@ -119,31 +239,75 @@ def animate_vehicle(root, start, finish, start_frame, end_frame):
     root["motion"]="cinematic keyframed path; obstacle collisions are scene rigid bodies"
 
 
-def procedural_mat(name, color_a, color_b, scale, roughness=0.9, bump_strength=0.22):
+def procedural_mat(name, color_a, color_b, scale, roughness=0.9, bump_strength=0.22, patch=None):
+    """Object-space (metre based) material: big colour patches + fine detail, so large
+    surfaces no longer look like one flat colour. `scale` = fine detail per metre."""
     material=bpy.data.materials.new(name)
     material.use_nodes=True
     nodes=material.node_tree.nodes
     links=material.node_tree.links
     bs=nodes.get("Principled BSDF")
     bs.inputs["Roughness"].default_value=roughness
-    noise=nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value=scale
-    noise.inputs["Detail"].default_value=7.0
-    noise.inputs["Roughness"].default_value=.72
+    coord=nodes.new("ShaderNodeTexCoord")
+    fine=nodes.new("ShaderNodeTexNoise")
+    fine.inputs["Scale"].default_value=scale
+    fine.inputs["Detail"].default_value=8.0
+    fine.inputs["Roughness"].default_value=.7
+    big=nodes.new("ShaderNodeTexNoise")
+    big.inputs["Scale"].default_value=patch if patch else max(.02,scale*.07)
+    big.inputs["Detail"].default_value=4.0
+    links.new(coord.outputs["Object"],fine.inputs["Vector"])
+    links.new(coord.outputs["Object"],big.inputs["Vector"])
+    fine_w=nodes.new("ShaderNodeMath"); fine_w.operation="MULTIPLY"
+    fine_w.inputs[1].default_value=.45
+    links.new(fine.outputs["Fac"],fine_w.inputs[0])
+    comb=nodes.new("ShaderNodeMath"); comb.operation="MULTIPLY_ADD"
+    comb.inputs[1].default_value=.55
+    links.new(big.outputs["Fac"],comb.inputs[0])
+    links.new(fine_w.outputs["Value"],comb.inputs[2])
     ramp=nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position=.3
+    ramp.color_ramp.elements[1].position=.7
     ramp.color_ramp.elements[0].color=(*color_a,1)
     ramp.color_ramp.elements[1].color=(*color_b,1)
-    links.new(noise.outputs["Fac"],ramp.inputs["Fac"])
+    links.new(comb.outputs["Value"],ramp.inputs["Fac"])
     links.new(ramp.outputs["Color"],bs.inputs["Base Color"])
     bump=nodes.new("ShaderNodeBump")
     bump.inputs["Strength"].default_value=bump_strength
     bump.inputs["Distance"].default_value=.08
-    links.new(noise.outputs["Fac"],bump.inputs["Height"])
+    links.new(fine.outputs["Fac"],bump.inputs["Height"])
     links.new(bump.outputs["Normal"],bs.inputs["Normal"])
     return material
 
 
-def apply_pbr_maps(material, folder, prefix, repeat=18):
+def apply_ground_detail(material, folder, prefix, tile_m=2.5):
+    """Keep the procedural colour but add scanned roughness + normal detail (metre based)."""
+    texture_dir=ROOT/"assets"/"textures"/folder
+    rough_p=texture_dir/(prefix+"_Rough.jpg"); normal_p=texture_dir/(prefix+"_nor_gl.jpg")
+    nodes=material.node_tree.nodes; links=material.node_tree.links
+    bs=nodes.get("Principled BSDF")
+    bump=next((n for n in nodes if n.type=="BUMP"),None)
+    coord=nodes.new("ShaderNodeTexCoord")
+    mapping=nodes.new("ShaderNodeMapping")
+    mapping.inputs["Scale"].default_value=(1/tile_m,1/tile_m,1/tile_m)
+    links.new(coord.outputs["Object"],mapping.inputs["Vector"])
+    def img(path,cs):
+        if not path.exists(): return None
+        n=nodes.new("ShaderNodeTexImage")
+        n.image=bpy.data.images.load(str(path),check_existing=True)
+        n.image.colorspace_settings.name=cs
+        links.new(mapping.outputs["Vector"],n.inputs["Vector"])
+        return n
+    r=img(rough_p,"Non-Color"); nrm=img(normal_p,"Non-Color")
+    if r: links.new(r.outputs["Color"],bs.inputs["Roughness"])
+    if nrm and bump:
+        nm=nodes.new("ShaderNodeNormalMap"); nm.inputs["Strength"].default_value=.8
+        links.new(nrm.outputs["Color"],nm.inputs["Color"])
+        links.new(nm.outputs["Normal"],bump.inputs["Normal"])
+    log("Applied scanned ground detail:",folder)
+
+
+def apply_pbr_maps(material, folder, prefix, tile_m=3.0):
     texture_dir=ROOT/"assets"/"textures"/folder
     diffuse=texture_dir/(prefix+"_Diffuse.jpg")
     rough=texture_dir/(prefix+"_Rough.jpg")
@@ -156,8 +320,8 @@ def apply_pbr_maps(material, folder, prefix, repeat=18):
     bs=nodes.get("Principled BSDF")
     texcoord=nodes.new("ShaderNodeTexCoord")
     mapping=nodes.new("ShaderNodeMapping")
-    mapping.inputs["Scale"].default_value=(repeat,repeat,repeat)
-    links.new(texcoord.outputs["Generated"],mapping.inputs["Vector"])
+    mapping.inputs["Scale"].default_value=(1/tile_m,1/tile_m,1/tile_m)
+    links.new(texcoord.outputs["Object"],mapping.inputs["Vector"])
     def image_node(path, label, color_space):
         if not path.exists(): return None
         node=nodes.new("ShaderNodeTexImage")
@@ -172,7 +336,21 @@ def apply_pbr_maps(material, folder, prefix, repeat=18):
     diff=image_node(diffuse,"Scanned PBR albedo","sRGB")
     rough_node=image_node(rough,"Scanned PBR roughness","Non-Color")
     normal_node=image_node(normal,"Scanned tangent-space normal","Non-Color")
-    if diff: links.new(diff.outputs["Color"],bs.inputs["Base Color"])
+    if diff:
+        color_out=diff.outputs["Color"]
+        try:  # break visible texture repetition with a large soft brightness variation
+            vary=nodes.new("ShaderNodeTexNoise"); vary.inputs["Scale"].default_value=.05; vary.inputs["Detail"].default_value=3
+            links.new(texcoord.outputs["Object"],vary.inputs["Vector"])
+            vr=nodes.new("ShaderNodeValToRGB")
+            vr.color_ramp.elements[0].color=(.6,.6,.6,1); vr.color_ramp.elements[1].color=(1,1,1,1)
+            links.new(vary.outputs["Fac"],vr.inputs["Fac"])
+            mix=nodes.new("ShaderNodeMix"); mix.data_type="RGBA"; mix.blend_type="MULTIPLY"
+            mix.inputs[0].default_value=1.0
+            links.new(diff.outputs["Color"],mix.inputs[6]); links.new(vr.outputs["Color"],mix.inputs[7])
+            color_out=mix.outputs[2]
+        except Exception as exc:
+            log("tile-break skipped:",exc)
+        links.new(color_out,bs.inputs["Base Color"])
     if rough_node: links.new(rough_node.outputs["Color"],bs.inputs["Roughness"])
     if normal_node:
         normal_map=nodes.new("ShaderNodeNormalMap")
@@ -202,19 +380,20 @@ def build_real_environment():
     bump.inputs["Distance"].default_value=.035
     links.new(noise.outputs["Fac"],bump.inputs["Height"])
     links.new(bump.outputs["Normal"],bs.inputs["Normal"])
-    grass=procedural_mat("PBR | lush green natural grass",(.006,.028,.004),(.055,.19,.018),7.5,.98,.22)
-    soil=procedural_mat("PBR | exposed soil and gravel",(.045,.032,.018),(.26,.19,.095),22,.98,.3)
-    apply_pbr_maps(road,"asphalt_02","asphalt_02",24)
-    apply_pbr_maps(soil,"gravel_road","gravel_road",16)
-    bark=procedural_mat("PBR | tree bark",(.035,.016,.008),(.19,.075,.025),18,.96,.2)
+    grass=procedural_mat("PBR | lush green natural grass",(.006,.026,.004),(.07,.20,.02),2.2,.95,.3,patch=.035)
+    apply_ground_detail(grass,"aerial_grass_rock","aerial_grass_rock",3.0)
+    soil=procedural_mat("PBR | exposed soil and gravel",(.045,.032,.018),(.26,.19,.095),3.5,.98,.3,patch=.12)
+    apply_pbr_maps(road,"asphalt_02","asphalt_02",QUALITY["road_tile_m"])
+    apply_pbr_maps(soil,"gravel_road","gravel_road",2.5)
+    bark=procedural_mat("PBR | tree bark",(.035,.016,.008),(.19,.075,.025),6,.96,.2)
     leaves=[
-        procedural_mat("Foliage | forest green",(.008,.035,.008),(.035,.13,.018),5,.92,.14),
-        procedural_mat("Foliage | sunlit green",(.025,.065,.008),(.14,.23,.035),6,.9,.12),
-        procedural_mat("Foliage | olive variation",(.035,.055,.008),(.17,.17,.028),7,.92,.12)]
+        procedural_mat("Foliage | forest green",(.008,.035,.008),(.035,.13,.018),2,.92,.14),
+        procedural_mat("Foliage | sunlit green",(.025,.065,.008),(.14,.23,.035),2.4,.9,.12),
+        procedural_mat("Foliage | olive variation",(.035,.055,.008),(.17,.17,.028),2.8,.92,.12)]
     # Replace the flat terrain slab with a large rolling subdivided landscape.
     old=bpy.data.objects.get("Terrain")
     if old: bpy.data.objects.remove(old,do_unlink=True)
-    bpy.ops.mesh.primitive_grid_add(x_subdivisions=110,y_subdivisions=110,size=1,location=(0,24,-.15))
+    bpy.ops.mesh.primitive_grid_add(x_subdivisions=220,y_subdivisions=200,size=1,location=(0,24,-.15))
     terrain=bpy.context.object
     terrain.name="Landscape | rolling terrain"
     terrain.scale=(330,290,1)
@@ -222,9 +401,7 @@ def build_real_environment():
     for vertex in terrain.data.vertices:
         x=vertex.co.x
         y=vertex.co.y+24
-        edge=max(0.0,min(1.0,(abs(x)-10.5)/42.0))
-        hills=(math.sin(x*.031+1.4)*math.cos(y*.024)+.42*math.sin(y*.057+x*.019))
-        vertex.co.z += edge*(.15+abs(hills)*2.4)+max(0,abs(x)-65)*.025
+        vertex.co.z += terrain_height(x,y)
     for poly in terrain.data.polygons: poly.use_smooth=True
     terrain.data.materials.append(grass)
     # Load real CC0 scanned GLTF vegetation and instance linked mesh data.
@@ -270,7 +447,7 @@ def build_real_environment():
             local_y=y-24
             edge=max(0.0,min(1.0,(abs(x)-10.5)/42.0))
             hills=(math.sin(x*.031+1.4)*math.cos(y*.024)+.42*math.sin(y*.057+x*.019))
-            ground_z=-.15+edge*(.15+abs(hills)*2.4)+max(0,abs(x)-65)*.025
+            ground_z=-.15+terrain_height(x,y)
             transform=(Matrix.Translation(Vector((x,y,ground_z)))
                        @ Matrix.Rotation(rotation,4,"Z")
                        @ Matrix.Diagonal((scale,scale,scale,1.0))
@@ -294,20 +471,24 @@ def build_real_environment():
     # Low shrubs are instanced as small clumps, not repeated primitive spheres.
     log("Scanned forest dressing complete")
     # Soft distant hills break the flat horizon.
-    hillmat=procedural_mat("Landscape | distant hill vegetation",(.025,.065,.025),(.13,.19,.055),3,.98,.2)
+    hillmat=procedural_mat("Landscape | distant hill vegetation",(.02,.06,.02),(.16,.22,.06),.35,.98,.35,patch=.025)
     for side in (-1,1):
         for i in range(6):
             x=side*(92+i*16)
             y=-35+i*34
-            bpy.ops.mesh.primitive_uv_sphere_add(segments=32,ring_count=16,radius=1,location=(x,y,1))
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=96,ring_count=48,radius=1,location=(x,y,1))
             hill=bpy.context.object
             hill.name="Landscape | distant rolling hill"
+            for v in hill.data.vertices:
+                n=mnoise.fractal(Vector((v.co.x*1.6+i*5.3+side*11,v.co.y*1.6+i*2.1,v.co.z*1.6)),.8,2.0,5)
+                v.co*=1.0+.24*n
             hill.scale=(30,25,rng.uniform(9,19))
+            bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
             hill.data.materials.append(hillmat)
             for poly in hill.data.polygons: poly.use_smooth=True
     # Gravel shoulders, drainage channels and roadside dirt margins.
     for side in (-1,1):
-        cube("Roadside gravel shoulder",(side*10.2,24,-.18),(2.3,190,.22),soil)
+        cube("Roadside gravel shoulder",(side*10.2,ROAD_C,-.18),(2.3,ROAD_L,.22),soil)
         for i in range(35):
             y=rng.uniform(-68,130)
             x=side*rng.uniform(10.8,14.8)
@@ -364,21 +545,27 @@ def make_station():
     root["asset_source"]="3DAssets.dev Petrol Station and Forecourt Shop"
     root["license"]="CC0 1.0 Universal"
     # Dedicated paved access spur from the forecourt to the road shoulder.
-    cube("Petrol station access driveway",(-18.0,-58.0,-.12),(20.0,13.0,.24),CONCRETE,.08)
+    # Station footprint after the 90 degree rotation: world X extent = source Y size and vice versa.
+    half_x=(hi.y-lo.y)*.5; half_y=(hi.x-lo.x)*.5
+    FLAT_ZONES.append((-37.0,-58.0,half_x+2.5,half_y+2.5))
+    FLAT_ZONES.append((-18.0,-58.0,10.5,7.0))
+    cube("Petrol station foundation",(-37.0,-58.0,-.5),(half_x*2+5.0,half_y*2+5.0,1.1),CONCRETE,.1)
+    cube("Petrol station access driveway",(-18.0,-58.0,-.12),(20.0,13.0,.24),ASPHALT,.08)
     cube("Station driveway road edge marking",(-9.25,-58.0,.015),(.14,12.0,.03),WHITE)
     log("Imported CC0 petrol station pack:",len(meshes),"mesh objects | placed left of road")
 
 
 def make_road():
     # Wide continuous asphalt route with paved shoulders; intentionally NO metal guardrails.
-    cube("Continuous asphalt survival route",(0,24,-.55),(18,190,1.1),ASPHALT)
-    cube("Left asphalt safety shoulder",(-10.0,24,-.43),(2.0,190,.78),ASPHALT,.06)
-    cube("Right asphalt safety shoulder",(10.0,24,-.43),(2.0,190,.78),ASPHALT,.06)
+    cube("Continuous asphalt survival route",(0,ROAD_C,-.55),(18,ROAD_L,1.1),ASPHALT)
+    cube("Left asphalt safety shoulder",(-10.0,ROAD_C,-.43),(2.0,ROAD_L,.78),ASPHALT,.06)
+    cube("Right asphalt safety shoulder",(10.0,ROAD_C,-.43),(2.0,ROAD_L,.78),ASPHALT,.06)
     # Natural gravel verges, soft grass margins and white edge lines.
     for side in (-1,1):
-        cube("Roadside gravel verge",(side*12.1,24,-.36),(2.2,190,.32),CONCRETE,.08)
-        cube("Road edge painted line",(side*9.0,24,.012),(.14,190,.025),WHITE)
-    for y in range(-65,115,8):
+        cube("Roadside gravel verge",(side*12.1,ROAD_C,-.36),(2.2,ROAD_L,.32),CONCRETE,.08)
+        cube("Road edge painted line",(side*9.0,ROAD_C,.012),(.14,ROAD_L,.025),WHITE)
+    for y in range(-112,148,8):
+        if 112<y<126: continue   # keep the rail crossing clear
         cube("Center lane dash",(0,y,-.005),(.16,3,.025),WHITE)
     # Large natural landscape base sits below the sculpted grass terrain.
     cube("Terrain",(0,24,-1.35),(330,290,.7),GRASS)
@@ -426,17 +613,31 @@ def make_lights_camera():
     world=bpy.context.scene.world or bpy.data.worlds.new("Survival World")
     bpy.context.scene.world=world; world.use_nodes=True
     world.node_tree.nodes["Background"].inputs[0].default_value=(.22,.28,.38,1)
-    world.node_tree.nodes["Background"].inputs[1].default_value=.45
+    world.node_tree.nodes["Background"].inputs[1].default_value=.9
+    if QUALITY["haze_density"]>0 and bpy.context.scene.render.engine!="CYCLES":   # infinite world volume darkens Cycles
+        try:   # thin atmospheric haze for depth / aerial perspective
+            wn=world.node_tree.nodes; wl=world.node_tree.links
+            out=wn.get("World Output")
+            vs=wn.new("ShaderNodeVolumeScatter")
+            vs.inputs["Density"].default_value=QUALITY["haze_density"]
+            vs.inputs["Anisotropy"].default_value=.35
+            vs.inputs["Color"].default_value=(.78,.86,1.0,1)
+            wl.new(vs.outputs["Volume"],out.inputs["Volume"])
+        except Exception as exc:
+            log("haze skipped:",exc)
     bpy.ops.object.light_add(type="SUN", location=(-35,-25,48))
-    sun=bpy.context.object; sun.name="Natural late-afternoon sun"; sun.data.energy=2.2
-    sun.data.angle=math.radians(8)
-    sun.rotation_euler=(math.radians(28),math.radians(-24),math.radians(-32))
+    sun=bpy.context.object; sun.name="Natural late-afternoon sun"; sun.data.energy=QUALITY["sun_strength"]
+    sun.data.angle=math.radians(QUALITY["sun_angle_deg"])
+    sun.data.color=(1.0,.93,.82)
+    safe_set(sun.data,"use_contact_shadow",True)
+    # ~35 degrees above the horizon, coming from right/behind the camera: long readable shadows.
+    sun.rotation_euler=(math.radians(55),math.radians(0),math.radians(40))
     bpy.ops.object.light_add(type="AREA", location=(-8,-54,18))
-    area=bpy.context.object; area.name="Petrol canopy fill"; area.data.energy=2600
+    area=bpy.context.object; area.name="Petrol canopy fill"; area.data.energy=900
     area.data.shape="DISK"; area.data.size=16
     area.rotation_euler=(0,0,0)
     bpy.ops.object.light_add(type="AREA", location=(12,-20,25))
-    rim=bpy.context.object; rim.name="Roadside cinematic fill"; rim.data.energy=1800
+    rim=bpy.context.object; rim.name="Roadside cinematic fill"; rim.data.energy=500
     rim.data.shape="DISK"; rim.data.size=22
     rim.rotation_euler=(math.radians(12),0,math.radians(155))
     # Opening composition: show the petrol station exit and the six-vehicle queue.
@@ -468,17 +669,16 @@ def main():
     else:
         raise RuntimeError("No supported Eevee render engine found. Available: "+", ".join(sorted(engines)))
     scene.frame_start=1; scene.frame_end=END; scene.render.fps=FPS
-    scene.render.resolution_x=1920; scene.render.resolution_y=1080; scene.render.resolution_percentage=100
+    scene.render.resolution_x=QUALITY["width"]; scene.render.resolution_y=QUALITY["height"]; scene.render.resolution_percentage=100
     scene.render.image_settings.file_format="PNG"; scene.render.filepath=str(OUTPUT/"survival_")
     scene.render.film_transparent=False
     scene.view_settings.view_transform="AgX"
     scene.view_settings.look="AgX - Medium High Contrast"
-    scene.view_settings.exposure=0.25
+    scene.view_settings.exposure=QUALITY["exposure"]
     scene.render.use_motion_blur=True
     scene.render.image_settings.color_mode="RGBA"
     scene.render.resolution_percentage=100
-    if hasattr(scene,"eevee") and hasattr(scene.eevee,"taa_render_samples"):
-        scene.eevee.taa_render_samples=64
+    apply_quality(scene)
     make_station(); make_road(); make_levels(); build_real_environment()
     roots=[]
     # Queue vehicles at the forecourt exit; they depart in sequence toward the challenge.

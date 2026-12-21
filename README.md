@@ -188,3 +188,10 @@ python run.py survival-preview
 ```
 
 The station download is automatic on `survival-build`; no manual browser download is required. Existing crash and color-pool scene files remain separate and are not overwritten.
+
+## Survival scene quality upgrade (branch `quality/survival-hq`)
+- `python run.py survival-preview` now renders at **100%** (earlier 60% = 1152x648, which looked blurry).
+- Quality knobs are in the `QUALITY` dict at the top of `scripts/08_vehicle_survival.py` (resolution, samples, sun, haze, road texture size).
+- Final film quality: set `SURVIVAL_ENGINE=CYCLES` before `python run.py survival-build` (Windows: `set SURVIVAL_ENGINE=CYCLES`), then `python run.py survival-render`.
+- Road now covers all queued vehicles and the finish arch; vehicles use realistic relative lengths.
+- Textures are metre-based (no stretching), terrain is flattened under the petrol station, hills are displaced landforms.

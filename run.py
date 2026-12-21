@@ -133,7 +133,7 @@ def main():
     elif cmd == "survival-preview":
         if not survival_scene.exists():
             sys.exit("Build first: python run.py survival-build")
-        run([find_blender(), "-b", str(survival_scene), "--python-expr", "import bpy; s=bpy.context.scene; s.frame_set(1); s.render.resolution_percentage=60; s.render.filepath=r\"" + str(ROOT / "output" / "survival_preview") + "\"; bpy.ops.render.render(write_still=True)"])
+        run([find_blender(), "-b", str(survival_scene), "--python-expr", "import bpy; s=bpy.context.scene; s.frame_set(1); s.render.resolution_percentage=100; s.render.filepath=r\"" + str(ROOT / "output" / "survival_preview") + "\"; bpy.ops.render.render(write_still=True)"])
     elif cmd == "survival-open":
         if not survival_scene.exists():
             sys.exit("Build first: python run.py survival-build")
